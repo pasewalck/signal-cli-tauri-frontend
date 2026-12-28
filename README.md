@@ -1,0 +1,60 @@
+# Signal CLI Frontend App
+
+This is a desktop application developed using [Tauri v2](https://v2.tauri.app/). **It implements a stateful frontend for [Signal CLI](https://github.com/AsamK/signal-cli).** The interaction happens via the [Dockerized Signal Messenger REST API](https://github.com/bbernhard/signal-cli-rest-api), which implements a REST API for the Signal CLI console application.
+
+**This software and the bundled software are not designed, authorized, supported, affiliated, maintained, or endorsed by Signal. This software is not currently actively maintained or updated. Use at your own risk.**
+
+This software was created with OpenCode (DeepSeek V4.1 Flash). The UI uses icons from SVG Repo: [Software Mansion Curved Line Icons](https://www.svgrepo.com/collection/software-mansion-curved-line-icons/) and [Ant Design Icon Library](https://www.svgrepo.com/collection/ant-design-icon-library/).
+
+## Design and Features
+
+This software heavily relies on Signal CLI being mature, actively developed, and having support for multiple accounts. This is only a limited frontend for existing software. 
+
+The design goal was to build a useful interface for interacting with Signal CLI (register accounts and see messages) while getting to know Tauri. I ended up adding more features along the way. This was not intended to be a full Signal client experience. However, there might actually be value in using this to manage chats on multiple Signal accounts simultaneously via a UI (nothing like that exists to my knowledge).
+
+A short feature list:
+
+1. Multiple accounts
+2. Registering accounts as primary devices and linked devices
+3. Sending and receiving messages, including displaying edits, reactions, and deletions from other users
+4. Changing profile name and username
+5. Downloading attachments
+6. Adding linked devices
+7. Setting disappearing-message timers (auto-deletion of messages)
+8. Setting a Signal registration PIN during account registration
+
+Some features that are **not** supported:
+
+1. Editing or deleting your own messages
+2. Recording or playing voice memos
+3. Sending attachments
+4. Sending reactions
+5. Setting a profile picture
+6. Deleting an account
+7. Changing or removing the Signal registration PIN
+8. Polls and other Signal features
+
+This app uses [Tauri Store Plugin](https://v2.tauri.app/plugin/store/) for settings and [Tauri SQL Plugin](https://v2.tauri.app/plugin/sql/) for account data and state. These plugins don't implement any encryption.
+
+## Usage
+
+### Prerequisites
+
+- A running instance of [Dockerized Signal Messenger REST API](https://github.com/bbernhard/signal-cli-rest-api), reachable from your machine.
+    - Make sure that [Dockerized Signal Messenger REST API](https://github.com/bbernhard/signal-cli-rest-api) uses `json-rpc` mode.
+    - **Notice**: All messages received while not connected to [Dockerized Signal Messenger REST API](https://github.com/bbernhard/signal-cli-rest-api) will be dropped. This however, can be fixed by setting `JSON_RPC_RECEIVE_MODE` to `manaul`. [More on that...](https://github.com/bbernhard/signal-cli-rest-api/issues/834)
+
+**Big warning:** When running this without an authorization gateway, anybody/anything on your local network will be able to access your Signal accounts!
+
+- I strongly encourage using [Secure API Gateway Proxy for Signal CLI REST API](https://github.com/CodeShellDev/secured-signal-api/tree/main) or a similar authorization proxy. **Important note**: The default configuration blocks certain endpoints. Make sure to allow the endpoints listed under the [Endpoint Configuration](https://codeshelldev.github.io/secured-signal-api/docs/configuration/endpoints).
+
+### Install
+
+This app is still in development. Clone this repository, install dependencies, and run it. Instructions will follow.
+
+### First Launch
+
+On first launch, or whenever no connection has been configured, the app opens the Signal API settings dialog. Enter:
+
+- **API URL** — base URL of your Signal CLI REST API instance, for example `http://localhost:8880`. The app also connects to the matching WebSocket endpoint (`ws://` or `wss://`).
+- **API token** — the Bearer token checked by your API gateway.

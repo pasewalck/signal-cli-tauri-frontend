@@ -1,0 +1,13 @@
+@import "tailwindcss";
+
+@layer base {
+  html {
+    color-scheme: light dark;
+  }
+
+  html,
+  body,
+  #app {
+    height: 100%;
+  }
+}
