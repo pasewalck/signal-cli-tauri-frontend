@@ -1,5 +1,5 @@
 use tauri_plugin_sql::{Migration, MigrationKind};
-use tauri::{AppHandle, Manager};
+use tauri::Manager;
 
 const SCHEMA: &str = r#"
 CREATE TABLE IF NOT EXISTS accounts (
