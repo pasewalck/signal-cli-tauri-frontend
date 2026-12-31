@@ -3,7 +3,6 @@ import { computed, nextTick, ref, watch } from "vue";
 import AppIcon from "./AppIcon.vue";
 import MessageAttachments from "./MessageAttachments.vue";
 import { composerTextareaClass } from "../lib/ui";
-import type { SignalConfig } from "../lib/store";
 import type { Chat, Message, Profile } from "../lib/types";
 import {
   chatAvatar,
@@ -25,7 +24,6 @@ const props = defineProps<{
   sending: boolean;
   hasOlder: boolean;
   loadingOlder: boolean;
-  config: SignalConfig | null;
   apiOnline: boolean;
 }>();
 
@@ -342,7 +340,6 @@ function submitMessage(): void {
               </span>
               <MessageAttachments
                 v-if="message.attachmentsJson"
-                :config="config"
                 :attachments-json="message.attachmentsJson"
                 :outgoing="message.direction === 'outgoing'"
               />

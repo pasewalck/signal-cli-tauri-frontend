@@ -18,7 +18,7 @@ A short feature list:
 2. Registering accounts as primary devices and linked devices
 3. Sending and receiving messages, including displaying edits, reactions, and deletions from other users
 4. Changing profile name and username
-5. Downloading attachments
+5. Displaying attachment metadata
 6. Adding linked devices
 7. Setting disappearing-message timers (auto-deletion of messages)
 8. Setting a Signal registration PIN during account registration
@@ -28,11 +28,12 @@ Some features that are **not** supported:
 1. Editing or deleting your own messages
 2. Recording or playing voice memos
 3. Sending attachments
-4. Sending reactions
-5. Setting a profile picture
-6. Deleting an account
-7. Changing or removing the Signal registration PIN
-8. Polls and other Signal features
+4. Downloading attachments
+5. Sending reactions
+6. Setting a profile picture
+7. Deleting an account
+8. Changing or removing the Signal registration PIN
+9. Polls and other Signal features
 
 This app uses [Tauri Store Plugin](https://v2.tauri.app/plugin/store/) for settings and [Tauri SQL Plugin](https://v2.tauri.app/plugin/sql/) for account data and state. These plugins don't implement any encryption, so local settings (including the API token), message history, and contact data are stored unencrypted at rest. On Unix-like systems, the app restricts its data directories and files to the current user (`0700`/`0600`), enables SQLite secure deletion, truncates the WAL after purges, and runs a single `VACUUM` at startup. Full-database encryption is not implemented.
 

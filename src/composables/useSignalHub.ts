@@ -16,7 +16,11 @@ import {
   vacuumDatabase,
 } from "../lib/db";
 import { ingestSignalFrame } from "../lib/ingest";
-import { SignalApiClient, type ApiStatus } from "../lib/signalApi";
+import {
+  SignalApiClient,
+  type ApiStatus,
+  type SignalGroup,
+} from "../lib/signalApi";
 import { loadSignalConfig, type SignalConfig } from "../lib/store";
 import type {
   Account,
@@ -39,6 +43,7 @@ import { usePopupQueue } from "./usePopupQueue";
 
 const MAX_EXPIRY_DELAY_MS = 60_000;
 const CHAT_PAGE_SIZE = 50;
+const GROUP_CACHE_TTL_MS = 5_000;
 
 export function useSignalHub() {
   const config = ref<SignalConfig | null>(null);
@@ -120,12 +125,57 @@ export function useSignalHub() {
   } = useMessages(selectedChatId, (e) => {
     pushError(errorMessage(e));
   });
+  const ingestQueues = new Map<string, Promise<void>>();
+  const groupCache = new Map<
+    string,
+    { expiresAt: number; promise: Promise<SignalGroup[]> }
+  >();
+
+  function enqueueIncomingFrame(accountNumber: string, frame: unknown): void {
+    const previous = ingestQueues.get(accountNumber) ?? Promise.resolve();
+    const next = previous
+      .catch(() => {})
+      .then(() => handleIncomingFrame(accountNumber, frame))
+      .catch((e) => {
+        pushError(errorMessage(e));
+      });
+    ingestQueues.set(accountNumber, next);
+    void next.finally(() => {
+      if (ingestQueues.get(accountNumber) === next) {
+        ingestQueues.delete(accountNumber);
+      }
+    });
+  }
+
+  function loadSignalGroups(
+    account: Account,
+    currentConfig: SignalConfig,
+  ): Promise<SignalGroup[]> {
+    const key = `${account.id}:${currentConfig.apiUrl}`;
+    const cached = groupCache.get(key);
+    if (cached && cached.expiresAt > Date.now()) {
+      return cached.promise;
+    }
+    const promise = new SignalApiClient(currentConfig).getSignalGroups(
+      account.number,
+    );
+    const entry = {
+      expiresAt: Date.now() + GROUP_CACHE_TTL_MS,
+      promise,
+    };
+    groupCache.set(key, entry);
+    void promise.catch(() => {
+      if (groupCache.get(key) === entry) groupCache.delete(key);
+    });
+    return promise;
+  }
+
   const { startListener, stopListener, stopAllListeners, startAllListeners } =
     useSignalListeners({
       config,
       connectionStatus,
       onFrame: (accountNumber, frame) => {
-        void handleIncomingFrame(accountNumber, frame);
+        enqueueIncomingFrame(accountNumber, frame);
       },
       onError: (message) => {
         pushError(message);
@@ -368,23 +418,6 @@ export function useSignalHub() {
         upsertChat(updatedChat);
       }
       accounts.value = freshAccounts;
-
-      if (chat.chatType === "group" && chat.removedFromGroup) return;
-      const currentConfig = config.value;
-      if (!currentConfig) return;
-      const client = new SignalApiClient(currentConfig);
-      for (const message of unread) {
-        try {
-          await client.sendReceipt(
-            account.number,
-            message.sender ?? chat.identifier,
-            "read",
-            message.signalTimestamp,
-          );
-        } catch (e) {
-          console.warn("Could not send read receipt");
-        }
-      }
     } catch (e) {
       console.error("Could not acknowledge incoming messages");
     }
@@ -553,9 +586,7 @@ export function useSignalHub() {
     const resolveGroup = async (identifier: string) => {
       if (!currentConfig) return null;
       try {
-        const groups = await new SignalApiClient(
-          currentConfig,
-        ).getSignalGroups(account.number);
+        const groups = await loadSignalGroups(account, currentConfig);
         const group = groups.find((item) => {
           if (!item.id) return false;
           return (

@@ -1,6 +1,5 @@
 import {
   applyReaction,
-  applyReceipt,
   editMessageContent,
   getChat,
   getChatByIdentifier,
@@ -203,7 +202,14 @@ function groupFrom(value: JsonObject, key: string): GroupRef | null {
 function attachmentsJson(value: JsonObject): string | null {
   const attachments = value.attachments;
   if (Array.isArray(attachments) && attachments.length > 0) {
-    return JSON.stringify(attachments);
+    if (attachments.length > MAX_ATTACHMENTS_PER_MESSAGE) {
+      throw new Error("Message contains too many attachments.");
+    }
+    const json = JSON.stringify(attachments);
+    if (json.length > MAX_ATTACHMENTS_JSON_CHARS) {
+      throw new Error("Message attachment metadata is too large.");
+    }
+    return json;
   }
   return null;
 }
@@ -607,61 +613,37 @@ function parseSentMessage(
   };
 }
 
+const MAX_ATTACHMENTS_PER_MESSAGE = 100;
+const MAX_ATTACHMENTS_JSON_CHARS = 1024 * 1024;
+
 function extractEnvelopes(value: unknown): JsonObject[] {
-  if (Array.isArray(value)) return value.flatMap(extractEnvelopes);
-  if (!isObject(value)) return [];
-  if (isObject(value.envelope)) return [value.envelope];
-  if (isObject(value.params)) return extractEnvelopes(value.params);
-  if (isObject(value.result)) return extractEnvelopes(value.result);
-  if (Array.isArray(value.payload)) return extractEnvelopes(value.payload);
-  return [];
-}
+  const envelopes: JsonObject[] = [];
+  const stack: unknown[] = [value];
 
-function parseTimestamps(value: unknown): number[] {
-  if (!Array.isArray(value)) return [];
-  return value
-    .map((item) => jsonInt(item))
-    .filter((item): item is number => item !== null);
-}
+  while (stack.length > 0) {
+    const current = stack.pop();
+    if (Array.isArray(current)) {
+      for (let index = current.length - 1; index >= 0; index -= 1) {
+        stack.push(current[index]);
+      }
+      continue;
+    }
+    if (!isObject(current)) continue;
 
-async function applyReceiptsFromEnvelope(
-  account: Account,
-  envelope: JsonObject,
-): Promise<Message[]> {
-  const updated: Message[] = [];
-
-  const receipt = isObject(envelope.receiptMessage)
-    ? envelope.receiptMessage
-    : null;
-  if (receipt) {
-    const timestamps = parseTimestamps(receipt.timestamps);
-    const read = receipt.isRead === true || receipt.isViewed === true;
-    const delivered = receipt.isDelivery === true || read;
-    updated.push(
-      ...(await applyReceipt(
-        account.id,
-        timestamps,
-        delivered,
-        read,
-        "outgoing",
-      )),
-    );
-  }
-
-  const syncMessage = isObject(envelope.syncMessage)
-    ? envelope.syncMessage
-    : null;
-  if (syncMessage && Array.isArray(syncMessage.readMessages)) {
-    for (const entry of syncMessage.readMessages) {
-      if (!isObject(entry)) continue;
-      const timestamps = parseTimestamps(entry.timestamps);
-      updated.push(
-        ...(await applyReceipt(account.id, timestamps, true, true, "incoming")),
-      );
+    if (isObject(current.envelope)) {
+      envelopes.push(current.envelope);
+      continue;
+    }
+    if (isObject(current.params)) {
+      stack.push(current.params);
+    } else if (isObject(current.result)) {
+      stack.push(current.result);
+    } else if (Array.isArray(current.payload)) {
+      stack.push(current.payload);
     }
   }
 
-  return updated;
+  return envelopes;
 }
 
 async function persistProfile(
@@ -860,11 +842,6 @@ export async function ingestSignalFrame(
 
   for (const envelope of extractEnvelopes(frame)) {
     try {
-      const updatedMessages = await applyReceiptsFromEnvelope(account, envelope);
-      if (updatedMessages.length > 0) {
-        addResult({ updatedMessages });
-      }
-
       const deletion = parseDeletion(envelope, account.number);
       if (deletion) {
         const deleted = await markMessageDeletedByTarget(

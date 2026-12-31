@@ -14,6 +14,7 @@ import type {
 } from "./types";
 
 const DB_URL = "sqlite:signal-cli-hub.db";
+const SQL_CHUNK_SIZE = 200;
 
 const getDb = lazySingleton(async () => {
   const db = await Database.load(DB_URL);
@@ -680,40 +681,12 @@ export async function listMessages(
   return rows.reverse().map(mapMessage);
 }
 
-export async function applyReceipt(
-  accountId: number,
-  timestamps: number[],
-  delivered: boolean,
-  read: boolean,
-  direction: MessageDirection = "outgoing",
-): Promise<Message[]> {
-  const unique = [
-    ...new Set(timestamps.filter((value) => Number.isFinite(value))),
-  ];
-  if (unique.length === 0 || (!delivered && !read)) return [];
-
-  const placeholders = unique.map((_, index) => `$${index + 3}`).join(", ");
-  const assignments = read
-    ? "is_delivered = 1, is_read = 1"
-    : "is_delivered = 1";
-  const params = [accountId, direction, ...unique];
-  const db = await getDb();
-
-  await db.execute(
-    `UPDATE messages SET ${assignments}
- WHERE account_id = $1 AND direction = $2
- AND signal_timestamp IN (${placeholders})`,
-    params,
-  );
-
-  const rows = await db.select<MessageRow[]>(
-    `SELECT ${MESSAGE_COLUMNS} FROM messages
- WHERE account_id = $1 AND direction = $2
- AND signal_timestamp IN (${placeholders})
- ORDER BY signal_timestamp ASC, id ASC`,
-    params,
-  );
-  return rows.map(mapMessage);
+function chunkValues<T>(values: T[], size = SQL_CHUNK_SIZE): T[][] {
+  const chunks: T[][] = [];
+  for (let index = 0; index < values.length; index += size) {
+    chunks.push(values.slice(index, index + size));
+  }
+  return chunks;
 }
 
 export async function getNextMessageExpiry(): Promise<number | null> {
@@ -737,17 +710,24 @@ export async function purgeExpiredMessages(
 
   await db.execute("PRAGMA secure_delete = ON");
   const ids = rows.map((row) => row.id);
-  const placeholders = ids.map((_, index) => `$${index + 1}`).join(", ");
-  await db.execute(`DELETE FROM messages WHERE id IN (${placeholders})`, ids);
+  for (const chunk of chunkValues(ids)) {
+    const placeholders = chunk.map((_, index) => `$${index + 1}`).join(", ");
+    await db.execute(
+      `DELETE FROM messages WHERE id IN (${placeholders})`,
+      chunk,
+    );
+  }
 
   const chatIds = [...new Set(rows.map((row) => row.chatId))];
-  const chatPlaceholders = chatIds
-    .map((_, index) => `$${index + 2}`)
-    .join(", ");
-  await db.execute(
-    `UPDATE chats SET updated_at = $1 WHERE id IN (${chatPlaceholders})`,
-    [now, ...chatIds],
-  );
+  for (const chunk of chunkValues(chatIds)) {
+    const chatPlaceholders = chunk
+      .map((_, index) => `$${index + 2}`)
+      .join(", ");
+    await db.execute(
+      `UPDATE chats SET updated_at = $1 WHERE id IN (${chatPlaceholders})`,
+      [now, ...chunk],
+    );
+  }
   await db.select("PRAGMA wal_checkpoint(TRUNCATE)");
   return rows.map(mapMessage);
 }

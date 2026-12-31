@@ -6,7 +6,7 @@ import type {
   Chat,
   ListenerStatus,
 } from "./types";
-import { arrayBufferToBase64 } from "./utils";
+import { bytesToBase64 } from "./utils";
 
 export interface SignalAccountInfo {
   number?: string | null;
@@ -48,8 +48,6 @@ export interface ReceiveConnection {
   token: string;
 }
 
-export type ReceiptType = "read" | "viewed";
-
 const API_ENDPOINTS = {
   ACCOUNTS: "/v1/accounts",
   ACCOUNT_USERNAME: "/v1/accounts/",
@@ -57,16 +55,133 @@ const API_ENDPOINTS = {
   RECEIVE: "/v1/receive/",
   SEND: "/v2/send",
   GROUPS: "/v1/groups/",
-  RECEIPTS: "/v1/receipts/",
   PROFILES: "/v1/profiles/",
   CONTACTS: "/v1/contacts/",
   DEVICES: "/v1/devices/",
-  ATTACHMENTS: "/v1/attachments/",
   QRCODE_LINK: "/v1/qrcodelink",
   HEALTH: "/v1/health",
 } as const;
 
 export type ApiStatus = "online" | "offline" | "unauthorized" | "invalid";
+
+const API_REQUEST_TIMEOUT_MS = 30_000;
+const HEALTH_REQUEST_TIMEOUT_MS = 10_000;
+const API_BODY_READ_TIMEOUT_MS = 30_000;
+const MAX_ERROR_BODY_BYTES = 1024 * 1024;
+const MAX_JSON_RESPONSE_BYTES = 100 * 1024 * 1024;
+const MAX_GENERIC_BINARY_BYTES = 100 * 1024 * 1024;
+const MAX_AVATAR_BYTES = 2 * 1024 * 1024;
+
+async function fetchWithTimeout(
+  input: string,
+  init: RequestInit = {},
+  timeoutMs = API_REQUEST_TIMEOUT_MS,
+): Promise<Response> {
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(input, { ...init, signal: controller.signal });
+  } catch (error) {
+    if (controller.signal.aborted) {
+      throw new Error("Signal API request timed out.");
+    }
+    throw error;
+  } finally {
+    window.clearTimeout(timer);
+  }
+}
+
+async function readWithTimeout<T>(
+  operation: Promise<T>,
+  timeoutMs: number,
+): Promise<T> {
+  let timer: number | undefined;
+  try {
+    return await Promise.race([
+      operation,
+      new Promise<never>((_, reject) => {
+        timer = window.setTimeout(
+          () => reject(new Error("Signal API response timed out.")),
+          timeoutMs,
+        );
+      }),
+    ]);
+  } finally {
+    if (timer !== undefined) window.clearTimeout(timer);
+  }
+}
+
+async function readResponseBytes(
+  response: Response,
+  maxBytes: number,
+  timeoutMs = API_BODY_READ_TIMEOUT_MS,
+): Promise<Uint8Array> {
+  const contentLength = Number(response.headers.get("content-length"));
+  if (Number.isFinite(contentLength) && contentLength > maxBytes) {
+    if (response.body) void response.body.cancel().catch(() => {});
+    throw new Error("Signal API response is too large.");
+  }
+
+  const reader = response.body?.getReader();
+  if (!reader) {
+    const buffer = await readWithTimeout(response.arrayBuffer(), timeoutMs);
+    if (buffer.byteLength > maxBytes) {
+      throw new Error("Signal API response is too large.");
+    }
+    return new Uint8Array(buffer);
+  }
+
+  const deadline = Date.now() + timeoutMs;
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    while (true) {
+      const remaining = deadline - Date.now();
+      if (remaining <= 0) {
+        throw new Error("Signal API response timed out.");
+      }
+      const result = await readWithTimeout(reader.read(), remaining);
+      if (result.done) break;
+      const value = result.value;
+      if (!value) continue;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        throw new Error("Signal API response is too large.");
+      }
+      chunks.push(value);
+    }
+  } catch (error) {
+    try {
+      await reader.cancel();
+    } catch {
+      // ignore cancellation errors
+    }
+    throw error;
+  } finally {
+    try {
+      reader.releaseLock();
+    } catch {
+      // reader may already be released
+    }
+  }
+
+  const bytes = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return bytes;
+}
+
+async function readResponseText(
+  response: Response,
+  maxBytes: number,
+  timeoutMs = API_BODY_READ_TIMEOUT_MS,
+): Promise<string> {
+  const bytes = await readResponseBytes(response, maxBytes, timeoutMs);
+  return new TextDecoder().decode(bytes);
+}
 
 function encodeSegment(segment: string): string {
   return encodeURIComponent(segment).replace(/%2B/gi, "+");
@@ -162,12 +277,15 @@ export class SignalApiClient {
   private async request(
     input: string,
     init: RequestInit = {},
+    timeoutMs = API_REQUEST_TIMEOUT_MS,
   ): Promise<Response> {
-    const response = await fetch(input, init);
+    const response = await fetchWithTimeout(input, init, timeoutMs);
     if (!response.ok) {
       let message = "";
       try {
-        message = parseErrorBody(await response.text());
+        message = parseErrorBody(
+          await readResponseText(response, MAX_ERROR_BODY_BYTES),
+        );
       } catch {
         // ignore body read errors
       }
@@ -185,7 +303,9 @@ export class SignalApiClient {
       method: "GET",
       headers: this.headers(),
     });
-    return (await response.json()) as T;
+    return JSON.parse(
+      await readResponseText(response, MAX_JSON_RESPONSE_BYTES),
+    ) as T;
   }
 
   private async postJson(url: string, body: unknown): Promise<Response> {
@@ -213,11 +333,18 @@ export class SignalApiClient {
 
   async checkStatus(): Promise<ApiStatus> {
     try {
-      const response = await fetch(this.endpoint(API_ENDPOINTS.HEALTH), {
-        method: "GET",
-        headers: this.headers(),
-      });
-      if (response.ok) return "online";
+      const response = await fetchWithTimeout(
+        this.endpoint(API_ENDPOINTS.HEALTH),
+        {
+          method: "GET",
+          headers: this.headers(),
+        },
+        HEALTH_REQUEST_TIMEOUT_MS,
+      );
+      if (response.ok) {
+        void response.body?.cancel().catch(() => {});
+        return "online";
+      }
       if (response.status === 401 || response.status === 403) {
         return "unauthorized";
       }
@@ -285,7 +412,9 @@ export class SignalApiClient {
       number: accountNumber,
       recipients: [chat.identifier],
     });
-    return parseSendResponses(await response.text());
+    return parseSendResponses(
+      await readResponseText(response, MAX_JSON_RESPONSE_BYTES),
+    );
   }
 
   async getSignalGroups(accountNumber: string): Promise<SignalGroup[]> {
@@ -301,7 +430,19 @@ export class SignalApiClient {
       method: "GET",
       headers: this.headers(),
     });
-    return response.blob();
+    const bytes = await readResponseBytes(response, MAX_GENERIC_BINARY_BYTES);
+    const mime =
+      response.headers.get("content-type")?.split(";")[0]?.trim() ||
+      "image/png";
+    return new Blob(
+      [
+        bytes.buffer.slice(
+          bytes.byteOffset,
+          bytes.byteOffset + bytes.byteLength,
+        ) as ArrayBuffer,
+      ],
+      { type: mime },
+    );
   }
 
   async setUsername(
@@ -312,7 +453,9 @@ export class SignalApiClient {
       this.endpoint(API_ENDPOINTS.ACCOUNT_USERNAME, accountNumber, "username"),
       { username },
     );
-    const result = (await response.json()) as {
+    const result = JSON.parse(
+      await readResponseText(response, MAX_JSON_RESPONSE_BYTES),
+    ) as {
       username?: string;
       username_link?: string;
     };
@@ -377,9 +520,16 @@ export class SignalApiClient {
         headers: this.headers(),
       },
     );
-    const mime = response.headers.get("content-type") || "image/jpeg";
-    const base64 = arrayBufferToBase64(await response.arrayBuffer());
-    return `data:${mime};base64,${base64}`;
+    const mime =
+      response.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase() ||
+      "image/jpeg";
+    if (!/^image\/(?:png|jpe?g|webp|gif)$/.test(mime)) {
+      if (response.body) void response.body.cancel().catch(() => {});
+      return null;
+    }
+    const bytes = await readResponseBytes(response, MAX_AVATAR_BYTES);
+    if (bytes.byteLength === 0) return null;
+    return `data:${mime};base64,${bytesToBase64(bytes)}`;
   }
 
   async getContacts(accountNumber: string): Promise<SignalContact[]> {
@@ -414,30 +564,6 @@ export class SignalApiClient {
   async addDevice(accountNumber: string, uri: string): Promise<void> {
     await this.postJson(this.endpoint(API_ENDPOINTS.DEVICES, accountNumber), {
       uri,
-    });
-  }
-
-  async downloadAttachment(attachmentId: string): Promise<Blob> {
-    const response = await this.request(
-      this.endpoint(API_ENDPOINTS.ATTACHMENTS, attachmentId),
-      {
-        method: "GET",
-        headers: this.headers(),
-      },
-    );
-    return response.blob();
-  }
-
-  async sendReceipt(
-    accountNumber: string,
-    recipient: string,
-    receiptType: ReceiptType,
-    timestamp: number,
-  ): Promise<void> {
-    await this.postJson(this.endpoint(API_ENDPOINTS.RECEIPTS, accountNumber), {
-      recipient,
-      receipt_type: receiptType,
-      timestamp,
     });
   }
 

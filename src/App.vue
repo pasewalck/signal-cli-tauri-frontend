@@ -181,7 +181,6 @@ function confirmRemoveAccount(accountId: number): void {
         :sending="sending"
         :has-older="hasOlderMessages"
         :loading-older="loadingOlderMessages"
-        :config="config"
         :api-online="apiStatus === 'online'"
         @send="sendCurrent"
         @load-older="loadOlderMessages"
