@@ -51,8 +51,16 @@ export async function saveSignalConfig(
 ): Promise<SignalConfig> {
   const normalizedUrl = normalizeApiUrl(apiUrl);
   const existing = await loadSignalConfig();
-  const finalToken = token?.trim() || existing?.token || "";
-  if (!finalToken) throw new Error("Signal API token is required.");
+  const enteredToken = token?.trim() || "";
+  const sameUrl = existing !== null && existing.apiUrl === normalizedUrl;
+  const finalToken = enteredToken || (sameUrl ? existing.token : "");
+  if (!finalToken) {
+    throw new Error(
+      sameUrl
+        ? "Signal API token is required."
+        : "Signal API token is required when changing the API URL.",
+    );
+  }
 
   const store = await getStore();
   await store.set(KEY_API_URL, normalizedUrl);

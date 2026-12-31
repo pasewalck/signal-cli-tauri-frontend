@@ -37,6 +37,13 @@ const testStatus = ref<ApiStatus | null>(null);
 
 const hasToken = computed(() => Boolean(props.config?.token));
 
+function tokenForEndpoint(normalizedUrl: string): string {
+  const entered = token.value.trim();
+  if (entered) return entered;
+  if (props.config?.apiUrl === normalizedUrl) return props.config.token;
+  return "";
+}
+
 const { busy, error, run } = useModalForm({
   open: () => props.open,
   reset: () => {
@@ -63,9 +70,10 @@ async function testConnection(): Promise<void> {
     error.value = errorMessage(e);
     return;
   }
-  const finalToken = token.value.trim() || props.config?.token || "";
+  const finalToken = tokenForEndpoint(normalizedUrl);
   if (!finalToken) {
-    error.value = "Signal API token is required.";
+    error.value =
+      "Signal API token is required when changing the API URL.";
     return;
   }
 
@@ -86,8 +94,11 @@ async function save() {
   await run(async () => {
     const url = apiUrl.value.trim();
     if (!url) throw new Error("Signal API URL is required.");
-    if (!hasToken.value && !token.value.trim()) {
-      throw new Error("Signal API token is required.");
+    const normalizedUrl = normalizeApiUrl(url);
+    if (!tokenForEndpoint(normalizedUrl)) {
+      throw new Error(
+        "Signal API token is required when changing the API URL.",
+      );
     }
     const saved = await saveSignalConfig(url, token.value.trim() || undefined);
     emit("saved", saved);
@@ -123,7 +134,7 @@ async function save() {
           type="password"
           :placeholder="
             hasToken
-              ? 'Saved — leave blank to keep current token'
+              ? 'Saved — leave blank only if the API URL is unchanged'
               : 'Bearer token'
           "
           autocomplete="off"
