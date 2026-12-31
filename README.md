@@ -2,9 +2,9 @@
 
 This is a desktop application developed using [Tauri v2](https://v2.tauri.app/). **It implements a stateful frontend for [Signal CLI](https://github.com/AsamK/signal-cli).** The interaction happens via the [Dockerized Signal Messenger REST API](https://github.com/bbernhard/signal-cli-rest-api), which implements a REST API for the Signal CLI console application.
 
-**This software and the bundled software are not designed, authorized, supported, affiliated, maintained, or endorsed by Signal. This software is not currently actively maintained or updated. Use at your own risk.**
+**This software and the bundled software are not designed, authorized, supported, affiliated, maintained, or endorsed by Signal. This software is not currently actively maintained or updated. Use at your own risk. This software was created / coded with OpenCode (DeepSeek V4.1 Flash). I have not fully audited the code.**
 
-This software was created with OpenCode (DeepSeek V4.1 Flash). The UI uses icons from SVG Repo: [Software Mansion Curved Line Icons](https://www.svgrepo.com/collection/software-mansion-curved-line-icons/) and [Ant Design Icon Library](https://www.svgrepo.com/collection/ant-design-icon-library/).
+The UI uses icons from SVG Repo: [Software Mansion Curved Line Icons](https://www.svgrepo.com/collection/software-mansion-curved-line-icons/) and [Ant Design Icon Library](https://www.svgrepo.com/collection/ant-design-icon-library/).
 
 ## Design and Features
 
