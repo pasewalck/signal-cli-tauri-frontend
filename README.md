@@ -41,10 +41,11 @@ This app uses [Tauri Store Plugin](https://v2.tauri.app/plugin/store/) for setti
 ### Prerequisites
 
 - A running instance of [Dockerized Signal Messenger REST API](https://github.com/bbernhard/signal-cli-rest-api), reachable from your machine.
+    - Alternatively, install the bundled example backend, see [Local backend](#local-backend).
     - Make sure that [Dockerized Signal Messenger REST API](https://github.com/bbernhard/signal-cli-rest-api) uses `json-rpc` mode.
     - **Notice**: All messages received while not connected to [Dockerized Signal Messenger REST API](https://github.com/bbernhard/signal-cli-rest-api) will be dropped. This however, can be fixed by setting `JSON_RPC_RECEIVE_MODE` to `manaul`. [More on that...](https://github.com/bbernhard/signal-cli-rest-api/issues/834)
 
-**Big warning:** When running this without an authorization gateway, anybody/anything on your local network will be able to access your Signal accounts!
+**Big warning:** When running this without an authorization gateway, anybody/anything on your (local) network will be able to access your Signal accounts!
 
 - I strongly encourage using [Secure API Gateway Proxy for Signal CLI REST API](https://github.com/CodeShellDev/secured-signal-api/tree/main) or a similar authorization proxy. **Important note**: The default configuration blocks certain endpoints. Make sure to allow the endpoints listed under the [Endpoint Configuration](https://codeshelldev.github.io/secured-signal-api/docs/configuration/endpoints).
 
