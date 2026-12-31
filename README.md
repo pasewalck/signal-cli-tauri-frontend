@@ -40,22 +40,11 @@ This app uses [Tauri Store Plugin](https://v2.tauri.app/plugin/store/) for setti
 
 ### Prerequisites
 
-- A running instance of [Dockerized Signal Messenger REST API](https://github.com/bbernhard/signal-cli-rest-api), reachable from your machine.
-    - Alternatively, install the bundled example backend, see [Local backend](#local-backend).
-    - Make sure that [Dockerized Signal Messenger REST API](https://github.com/bbernhard/signal-cli-rest-api) uses `json-rpc` mode.
-    - **Notice**: All messages received while not connected to [Dockerized Signal Messenger REST API](https://github.com/bbernhard/signal-cli-rest-api) will be dropped. This however, can be fixed by setting `JSON_RPC_RECEIVE_MODE` to `manaul`. [More on that...](https://github.com/bbernhard/signal-cli-rest-api/issues/834)
+This app expects an instance of [Dockerized Signal Messenger REST API](https://github.com/bbernhard/signal-cli-rest-api) as a backend. That backend must be reachable from the machine running this app and operate in `json-rpc` mode. Choose one of the following backend setups. 
 
-**Big warning:** When running this without an authorization gateway, anybody/anything on your (local) network will be able to access your Signal accounts!
+#### Bundled backend (Linux only)
 
-- I strongly encourage using [Secure API Gateway Proxy for Signal CLI REST API](https://github.com/CodeShellDev/secured-signal-api/tree/main) or a similar authorization proxy. **Important note**: The default configuration blocks certain endpoints. Make sure to allow the endpoints listed under the [Endpoint Configuration](https://codeshelldev.github.io/secured-signal-api/docs/configuration/endpoints).
-
-### Install
-
-Download the latest build for your platform from the [Releases](https://github.com/pasewalck/signal-cli-tauri-frontend/releases) page and run it. Then configure a backend (see [Local backend](#local-backend)) or point the app at an existing Signal CLI REST API instance on first launch.
-
-#### Local backend
-
-On Linux, you can install the example backend system-wide (requires root, Docker with Compose, and OpenSSL):
+Install the bundled example backend system-wide (requires root, Docker with Compose, and OpenSSL):
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/pasewalck/signal-cli-tauri-frontend/main/scripts/install-backend.sh -o /tmp/install-backend.sh && sudo bash /tmp/install-backend.sh
@@ -68,6 +57,24 @@ sudo sed -n 's/^API_TOKEN=//p' /opt/signal-cli-hub/backend/.env
 ```
 
 Enter the token and `http://127.0.0.1:<port>` in the app's API settings.
+
+#### Server / custom setup
+
+If you run your own custom backend instead:
+
+- Run [Dockerized Signal Messenger REST API](https://github.com/bbernhard/signal-cli-rest-api) in `json-rpc` mode.
+- Set `JSON_RPC_RECEIVE_MODE=manual` to avoid dropping messages received while disconnected. [More on that...](https://github.com/bbernhard/signal-cli-rest-api/issues/834)
+- Make sure it is reachable from your machine, and have its API URL and token ready for first launch.
+
+#### Things to note
+
+- **Authorization warning:** When running without an authorization gateway, anybody/anything on your (local) network can access your Signal accounts.
+- Using `--host` with the bundled backend on anything other than `127.0.0.1` exposes it beyond localhost.
+- I strongly encourage using [Secure API Gateway Proxy for Signal CLI REST API](https://github.com/CodeShellDev/secured-signal-api/tree/main) or a similar authorization proxy. **Important note**: The default configuration blocks certain endpoints. Make sure to allow the endpoints listed under the [Endpoint Configuration](https://codeshelldev.github.io/secured-signal-api/docs/configuration/endpoints).
+
+### Install
+
+Download the latest build for your platform from the [Releases](https://github.com/pasewalck/signal-cli-tauri-frontend/releases) page and run it. Then configure a backend (see [Bundled backend](#bundled-backend)) or point the app at an existing Signal CLI REST API instance on first launch.
 
 ### First Launch
 
