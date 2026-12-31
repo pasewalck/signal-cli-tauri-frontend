@@ -52,6 +52,22 @@ This app uses [Tauri Store Plugin](https://v2.tauri.app/plugin/store/) for setti
 
 This app is still in development. Clone this repository, install dependencies, and run it. Instructions will follow.
 
+#### Local backend
+
+On Linux, you can install the example backend system-wide (requires root, Docker with Compose, and OpenSSL):
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/pasewalck/signal-cli-tauri-frontend/main/scripts/install-backend.sh -o /tmp/install-backend.sh && sudo bash /tmp/install-backend.sh
+```
+
+Pass `--host HOST` and `--port PORT` to change the listening address and port (defaults: `127.0.0.1` and `8881`). The generated API token is hidden by default; pass `--show-token` to print it. To display it later, run:
+
+```bash
+sudo sed -n 's/^API_TOKEN=//p' /opt/signal-cli-hub/backend/.env
+```
+
+Enter the token and `http://127.0.0.1:<port>` in the app's API settings.
+
 ### First Launch
 
 On first launch, or whenever no connection has been configured, the app opens the Signal API settings dialog. Enter:
