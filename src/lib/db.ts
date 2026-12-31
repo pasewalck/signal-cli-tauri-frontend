@@ -518,24 +518,31 @@ async function findTargetMessage(
   accountId: number,
   chatIdentifier: string | null,
   targetTimestamp: number,
+  filter: { direction?: MessageDirection; sender?: string | null } = {},
 ): Promise<Message | null> {
-  if (chatIdentifier) {
-    const scoped = await selectOne<MessageRow>(
-      `SELECT ${MESSAGE_COLUMNS} FROM messages
-       WHERE account_id = $1 AND signal_timestamp = $2
-         AND chat_id = (
-           SELECT id FROM chats WHERE account_id = $1 AND identifier = $3
-         )
-       ORDER BY id DESC LIMIT 1`,
-      [accountId, targetTimestamp, chatIdentifier],
-    );
-    if (scoped) return mapMessage(scoped);
+  if (!chatIdentifier) return null;
+  const conditions = [
+    "account_id = $1",
+    "signal_timestamp = $2",
+    "chat_id = (SELECT id FROM chats WHERE account_id = $1 AND identifier = $3)",
+  ];
+  const params: unknown[] = [accountId, targetTimestamp, chatIdentifier];
+
+  if (filter.direction !== undefined) {
+    params.push(filter.direction);
+    conditions.push(`direction = $${params.length}`);
   }
+  if (filter.sender !== undefined) {
+    if (!filter.sender) return null;
+    params.push(filter.sender);
+    conditions.push(`sender = $${params.length}`);
+  }
+
   const row = await selectOne<MessageRow>(
     `SELECT ${MESSAGE_COLUMNS} FROM messages
-     WHERE account_id = $1 AND signal_timestamp = $2
+     WHERE ${conditions.join(" AND ")}
      ORDER BY id DESC LIMIT 1`,
-    [accountId, targetTimestamp],
+    params,
   );
   return row ? mapMessage(row) : null;
 }
@@ -578,11 +585,14 @@ export async function editMessageContent(
   attachmentsJson: string | null,
   messageType: MessageType,
   rawJson: string,
+  direction: MessageDirection,
+  sender: string | null,
 ): Promise<Message | null> {
   const target = await findTargetMessage(
     accountId,
     chatIdentifier,
     targetTimestamp,
+    { direction, sender },
   );
   if (!target || target.messageType === "deleted") return null;
   const db = await getDb();
@@ -600,11 +610,14 @@ export async function markMessageDeletedByTarget(
   accountId: number,
   chatIdentifier: string | null,
   targetTimestamp: number,
+  direction: MessageDirection,
+  sender: string | null,
 ): Promise<Message | null> {
   const target = await findTargetMessage(
     accountId,
     chatIdentifier,
     targetTimestamp,
+    { direction, sender },
   );
   if (!target || target.messageType === "deleted") return target;
   const db = await getDb();

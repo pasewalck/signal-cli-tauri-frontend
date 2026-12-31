@@ -66,11 +66,15 @@ interface ParsedEdit {
   body: string | null;
   attachmentsJson: string | null;
   profile: ParsedProfile | null;
+  direction: MessageDirection;
+  sender: string | null;
 }
 
 interface ParsedDeletion {
   chatIdentifier: string | null;
   targetTimestamp: number;
+  direction: MessageDirection;
+  sender: string | null;
 }
 
 interface ParsedReaction {
@@ -360,7 +364,10 @@ function parseEnvelope(
   return null;
 }
 
-function parseEdit(envelope: JsonObject): ParsedEdit | null {
+function parseEdit(
+  envelope: JsonObject,
+  accountNumber: string,
+): ParsedEdit | null {
   const dataEdit = isObject(envelope.editMessage)
     ? envelope.editMessage
     : null;
@@ -378,6 +385,8 @@ function parseEdit(envelope: JsonObject): ParsedEdit | null {
       body: optString(dataMessage.message),
       attachmentsJson: attachmentsJson(dataMessage),
       profile: sender,
+      direction: "incoming",
+      sender: sender?.identifier ?? null,
     };
   }
 
@@ -405,13 +414,18 @@ function parseEdit(envelope: JsonObject): ParsedEdit | null {
       body: optString(dataMessage.message),
       attachmentsJson: attachmentsJson(dataMessage),
       profile: null,
+      direction: "outgoing",
+      sender: accountNumber,
     };
   }
 
   return null;
 }
 
-function parseDeletion(envelope: JsonObject): ParsedDeletion | null {
+function parseDeletion(
+  envelope: JsonObject,
+  accountNumber: string,
+): ParsedDeletion | null {
   const dataMessage = dataMessageFrom(envelope);
   if (dataMessage && isObject(dataMessage.remoteDelete)) {
     const targetTimestamp = remoteDeleteTarget(dataMessage.remoteDelete);
@@ -422,6 +436,8 @@ function parseDeletion(envelope: JsonObject): ParsedDeletion | null {
     return {
       chatIdentifier: chatTarget(group, sender?.identifier ?? null),
       targetTimestamp,
+      direction: "incoming",
+      sender: sender?.identifier ?? null,
     };
   }
 
@@ -437,6 +453,8 @@ function parseDeletion(envelope: JsonObject): ParsedDeletion | null {
         sentDestination(sentMessage).identifier,
       ),
       targetTimestamp,
+      direction: "outgoing",
+      sender: accountNumber,
     };
   }
 
@@ -850,12 +868,14 @@ export async function ingestSignalFrame(
         addResult({ updatedMessages });
       }
 
-      const deletion = parseDeletion(envelope);
+      const deletion = parseDeletion(envelope, account.number);
       if (deletion) {
         const deleted = await markMessageDeletedByTarget(
           account.id,
           deletion.chatIdentifier,
           deletion.targetTimestamp,
+          deletion.direction,
+          deletion.sender,
         );
         if (deleted) {
           const chat = await getChat(deleted.chatId);
@@ -867,7 +887,7 @@ export async function ingestSignalFrame(
         continue;
       }
 
-      const edit = parseEdit(envelope);
+      const edit = parseEdit(envelope, account.number);
       if (edit) {
         await persistProfile(account.id, edit.profile);
         const updated = await editMessageContent(
@@ -878,6 +898,8 @@ export async function ingestSignalFrame(
           edit.attachmentsJson,
           "text",
           rawJson,
+          edit.direction,
+          edit.sender,
         );
         if (updated) {
           const chat = await getChat(updated.chatId);
