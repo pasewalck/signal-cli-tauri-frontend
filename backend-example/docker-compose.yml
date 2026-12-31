@@ -18,7 +18,7 @@ services:
       API__URL: http://signal-cli:8080
       API__TOKEN: "${API_TOKEN}"
     ports:
-      - "8881:8881"
+      - "127.0.0.1:8881:8881"
     restart: unless-stopped
     volumes:
       - ./nginx.conf:/etc/nginx/templates/api.conf.template:ro
@@ -26,5 +26,5 @@ services:
       - shared
 networks:
   shared:
-    external: false
+    internal: true
 
