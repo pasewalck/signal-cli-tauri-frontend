@@ -2,25 +2,12 @@
 set -euo pipefail
 
 BASE_URL="https://raw.githubusercontent.com/pasewalck/signal-cli-tauri-frontend/main/backend-example"
-HOST="${API_HOST:-127.0.0.1}"
 PORT="${API_PORT:-8881}"
 SHOW_TOKEN=false
 TARGET_DIR=""
 
 while [[ $# -gt 0 ]]; do
     case "$1" in
-        --host)
-            if [[ $# -lt 2 ]]; then
-                echo "Error: --host requires a value." >&2
-                exit 1
-            fi
-            HOST="$2"
-            shift 2
-            ;;
-        --host=*)
-            HOST="${1#*=}"
-            shift
-            ;;
         --port)
             if [[ $# -lt 2 ]]; then
                 echo "Error: --port requires a value." >&2
@@ -38,7 +25,7 @@ while [[ $# -gt 0 ]]; do
             shift
             ;;
         -h|--help)
-            echo "Usage: $0 [--host HOST] [--port PORT] [--show-token] [install-dir]"
+            echo "Usage: $0 [--port PORT] [--show-token] [install-dir]"
             exit 0
             ;;
         -*)
@@ -57,15 +44,6 @@ while [[ $# -gt 0 ]]; do
 done
 
 TARGET_DIR="${TARGET_DIR:-/opt/signal-cli-hub/backend}"
-
-if [[ ! "$HOST" =~ ^[0-9A-Za-z._-]+$ ]]; then
-    echo "Error: invalid host address: $HOST" >&2
-    exit 1
-fi
-
-if [[ "$HOST" != "127.0.0.1" ]]; then
-    echo "Warning: listening address $HOST is not 127.0.0.1; the backend may be reachable from other machines on your network." >&2
-fi
 
 if [[ ! "$PORT" =~ ^[1-9][0-9]{0,4}$ ]] || (( PORT > 65535 )); then
     echo "Error: invalid port: $PORT" >&2
@@ -116,6 +94,13 @@ docker info >/dev/null 2>&1 || {
 
 DOCKER_BIN="$(command -v docker)"
 
+echo "Warning: this installer downloads files from a mutable branch without checksum or version pinning, overwrites files in $TARGET_DIR (including .env), and runs Docker Compose as root with the unpinned latest signal-cli image." >&2
+read -r -p "Continue anyway? [y/N] " REPLY || REPLY=""
+if [[ ! "$REPLY" =~ ^[Yy]([Ee][Ss])?$ ]]; then
+    echo "Aborted." >&2
+    exit 1
+fi
+
 mkdir -p "$TARGET_DIR"
 TARGET_DIR="$(cd -- "$TARGET_DIR" && pwd)"
 
@@ -128,7 +113,7 @@ TOKEN="$(openssl rand -hex 32)"
 ENV_FILE="$TARGET_DIR/.env"
 (
     umask 077
-    printf 'API_TOKEN=%s\nAPI_HOST=%s\nAPI_PORT=%s\n' "$TOKEN" "$HOST" "$PORT" > "$ENV_FILE"
+    printf 'API_TOKEN=%s\nAPI_PORT=%s\n' "$TOKEN" "$PORT" > "$ENV_FILE"
 )
 chown root:root "$ENV_FILE"
 chmod 600 "$ENV_FILE"
@@ -146,8 +131,4 @@ else
     echo "API token saved to $ENV_FILE (hidden)."
     echo "Display it with: sudo sed -n 's/^API_TOKEN=//p' \"$ENV_FILE\""
 fi
-ENDPOINT_HOST="$HOST"
-if [[ "$ENDPOINT_HOST" == "0.0.0.0" ]]; then
-    ENDPOINT_HOST="127.0.0.1"
-fi
-echo "Endpoint: http://$ENDPOINT_HOST:$PORT"
+echo "Endpoint: http://127.0.0.1:$PORT"

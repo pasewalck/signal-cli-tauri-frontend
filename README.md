@@ -50,7 +50,7 @@ Install the bundled example backend system-wide (requires root, Docker with Comp
 curl -fsSL https://raw.githubusercontent.com/pasewalck/signal-cli-tauri-frontend/main/scripts/install-backend.sh -o /tmp/install-backend.sh && sudo bash /tmp/install-backend.sh
 ```
 
-Pass `--host HOST` and `--port PORT` to change the listening address and port (defaults: `127.0.0.1` and `8881`). The generated API token is hidden by default; pass `--show-token` to print it. To display it later, run:
+The backend listens on `127.0.0.1` only. Pass `--port PORT` to change the port (default: `8881`). The generated API token is hidden by default; pass `--show-token` to print it. To display it later, run:
 
 ```bash
 sudo sed -n 's/^API_TOKEN=//p' /opt/signal-cli-hub/backend/.env
@@ -69,7 +69,6 @@ If you run your own custom backend instead:
 #### Things to note
 
 - **Authorization warning:** When running without an authorization gateway, anybody/anything on your (local) network can access your Signal accounts.
-- Using `--host` with the bundled backend on anything other than `127.0.0.1` exposes it beyond localhost.
 - I strongly encourage using [Secure API Gateway Proxy for Signal CLI REST API](https://github.com/CodeShellDev/secured-signal-api/tree/main) or a similar authorization proxy. **Important note**: The default configuration blocks certain endpoints. Make sure to allow the endpoints listed under the [Endpoint Configuration](https://codeshelldev.github.io/secured-signal-api/docs/configuration/endpoints).
 
 ### Install
