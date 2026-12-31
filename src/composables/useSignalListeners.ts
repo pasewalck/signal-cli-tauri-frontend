@@ -6,7 +6,7 @@ import type { Account, ListenerStatus } from "../lib/types";
 export function useSignalListeners(options: {
   config: Ref<SignalConfig | null>;
   connectionStatus: Ref<Record<string, ListenerStatus>>;
-  onFrame: (accountNumber: string, frame: unknown) => void;
+  onEnvelope: (accountNumber: string, envelope: Record<string, unknown>) => void;
   onError: (message: string) => void;
   isHealthy: () => boolean;
 }) {
@@ -33,7 +33,7 @@ export function useSignalListeners(options: {
     }
     if (listeners.has(accountNumber)) return;
     const stop = receiveMessages(currentConfig, accountNumber, {
-      onFrame: (account, frame) => options.onFrame(account, frame),
+      onEnvelope: (account, envelope) => options.onEnvelope(account, envelope),
       onStatus: (status) => {
         options.connectionStatus.value = {
           ...options.connectionStatus.value,

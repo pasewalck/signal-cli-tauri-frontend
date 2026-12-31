@@ -63,11 +63,28 @@ export function useProfiles(options: {
     }
   }
 
+  async function ensureProfileAvatars(
+    account: Account,
+    profileList: Profile[],
+  ): Promise<void> {
+    const queue = [...profileList];
+    const workers = Math.min(4, queue.length);
+    await Promise.all(
+      Array.from({ length: workers }, async () => {
+        while (queue.length > 0) {
+          const profile = queue.shift();
+          if (!profile) break;
+          await ensureProfileAvatar(account, profile);
+        }
+      }),
+    );
+  }
+
   return {
     profiles,
     upsertProfileLocal,
     mergeProfiles,
     removeAccountProfiles,
-    ensureProfileAvatar,
+    ensureProfileAvatars,
   };
 }

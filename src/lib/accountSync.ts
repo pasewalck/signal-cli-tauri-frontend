@@ -1,5 +1,7 @@
 import {
   getOrCreateChat,
+  listChats,
+  setChatRemovedFromGroup,
   updateChatMembers,
   upsertProfile,
 } from "./db";
@@ -25,16 +27,29 @@ export async function syncAccountChats(
 
   try {
     const groups = await client.getSignalGroups(account.number);
+    const activeGroups = new Set<string>();
     for (const group of groups) {
       if (!group.id) continue;
+      const identifier = normalizeGroupIdentifier(group.id);
+      const isMember = group.member !== false;
+      if (isMember) activeGroups.add(identifier);
       const chat = await getOrCreateChat(
         account.id,
-        normalizeGroupIdentifier(group.id),
+        identifier,
         "group",
         group.name ?? null,
       );
+      await setChatRemovedFromGroup(chat.id, !isMember);
       if (Array.isArray(group.members)) {
         await updateChatMembers(chat.id, group.members);
+      }
+    }
+    const groupChats = (await listChats(account.id)).filter(
+      (chat) => chat.chatType === "group",
+    );
+    for (const chat of groupChats) {
+      if (!activeGroups.has(chat.identifier)) {
+        await setChatRemovedFromGroup(chat.id, true);
       }
     }
   } catch (e) {

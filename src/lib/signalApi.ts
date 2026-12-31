@@ -25,6 +25,7 @@ export interface SignalGroup {
   internal_id: string;
   name?: string;
   description?: string;
+  member?: boolean;
   members: string[];
   invite_link?: string;
   blocked?: boolean;
@@ -338,10 +339,8 @@ export class SignalApiClient {
         },
         HEALTH_REQUEST_TIMEOUT_MS,
       );
-      if (response.ok) {
-        void response.body?.cancel().catch(() => {});
-        return "online";
-      }
+      if (response.body) void response.body.cancel().catch(() => {});
+      if (response.ok) return "online";
       if (response.status === 401 || response.status === 403) {
         return "unauthorized";
       }
@@ -594,8 +593,26 @@ export function contactDisplayName(contact: SignalContact): string | null {
 }
 
 export interface ReceiveCallbacks {
-  onFrame: (accountNumber: string, frame: unknown) => void;
+  onEnvelope: (
+    accountNumber: string,
+    envelope: Record<string, unknown>,
+  ) => void;
   onStatus: (status: ListenerStatus) => void;
+}
+
+function parseEnvelopeFrame(value: unknown): Record<string, unknown> | null {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    return null;
+  }
+  const envelope = (value as { envelope?: unknown }).envelope;
+  if (
+    typeof envelope !== "object" ||
+    envelope === null ||
+    Array.isArray(envelope)
+  ) {
+    return null;
+  }
+  return envelope as Record<string, unknown>;
 }
 
 export function receiveMessages(
@@ -651,7 +668,9 @@ export function receiveMessages(
     } catch {
       return;
     }
-    callbacks.onFrame(accountNumber, frame);
+    const envelope = parseEnvelopeFrame(frame);
+    if (!envelope) return;
+    callbacks.onEnvelope(accountNumber, envelope);
   };
 
   const connect = async (): Promise<void> => {

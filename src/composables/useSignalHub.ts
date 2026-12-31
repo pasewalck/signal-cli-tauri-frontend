@@ -15,12 +15,8 @@ import {
   updateMessageSendResult,
   vacuumDatabase,
 } from "../lib/db";
-import { ingestSignalFrame } from "../lib/ingest";
-import {
-  SignalApiClient,
-  type ApiStatus,
-  type SignalGroup,
-} from "../lib/signalApi";
+import { ingestSignalEnvelope } from "../lib/ingest";
+import { SignalApiClient, type ApiStatus } from "../lib/signalApi";
 import { loadSignalConfig, type SignalConfig } from "../lib/store";
 import type {
   Account,
@@ -29,11 +25,7 @@ import type {
   ListenerStatus,
   Message,
 } from "../lib/types";
-import {
-  disappearingUpdateMessage,
-  errorMessage,
-  normalizeGroupIdentifier,
-} from "../lib/utils";
+import { disappearingUpdateMessage, errorMessage } from "../lib/utils";
 import { useAccounts } from "./useAccounts";
 import { useChats } from "./useChats";
 import { useMessages } from "./useMessages";
@@ -43,7 +35,7 @@ import { usePopupQueue } from "./usePopupQueue";
 
 const MAX_EXPIRY_DELAY_MS = 60_000;
 const CHAT_PAGE_SIZE = 50;
-const GROUP_CACHE_TTL_MS = 5_000;
+const ACCOUNT_SYNC_INTERVAL_MS = 5 * 60_000;
 
 export function useSignalHub() {
   const config = ref<SignalConfig | null>(null);
@@ -109,7 +101,7 @@ export function useSignalHub() {
     upsertProfileLocal,
     mergeProfiles,
     removeAccountProfiles,
-    ensureProfileAvatar,
+    ensureProfileAvatars,
   } = useProfiles({ config });
   const {
     messages,
@@ -124,16 +116,16 @@ export function useSignalHub() {
     pushError(errorMessage(e));
   });
   const ingestQueues = new Map<string, Promise<void>>();
-  const groupCache = new Map<
-    string,
-    { expiresAt: number; promise: Promise<SignalGroup[]> }
-  >();
+  const lastAccountSync = new Map<string, number>();
 
-  function enqueueIncomingFrame(accountNumber: string, frame: unknown): void {
+  function enqueueIncomingEnvelope(
+    accountNumber: string,
+    envelope: Record<string, unknown>,
+  ): void {
     const previous = ingestQueues.get(accountNumber) ?? Promise.resolve();
     const next = previous
       .catch(() => {})
-      .then(() => handleIncomingFrame(accountNumber, frame))
+      .then(() => handleIncomingEnvelope(accountNumber, envelope))
       .catch((e) => {
         pushError(errorMessage(e));
       });
@@ -145,35 +137,27 @@ export function useSignalHub() {
     });
   }
 
-  function loadSignalGroups(
-    account: Account,
-    currentConfig: SignalConfig,
-  ): Promise<SignalGroup[]> {
+  function syncAccountIfStale(account: Account): void {
+    const currentConfig = config.value;
+    if (!currentConfig) return;
     const key = `${account.id}:${currentConfig.apiUrl}`;
-    const cached = groupCache.get(key);
-    if (cached && cached.expiresAt > Date.now()) {
-      return cached.promise;
+    const now = Date.now();
+    if (now - (lastAccountSync.get(key) ?? 0) < ACCOUNT_SYNC_INTERVAL_MS) {
+      return;
     }
-    const promise = new SignalApiClient(currentConfig).getSignalGroups(
-      account.number,
-    );
-    const entry = {
-      expiresAt: Date.now() + GROUP_CACHE_TTL_MS,
-      promise,
-    };
-    groupCache.set(key, entry);
-    void promise.catch(() => {
-      if (groupCache.get(key) === entry) groupCache.delete(key);
+    lastAccountSync.set(key, now);
+    void initializeAccountChats(account).catch((e) => {
+      lastAccountSync.delete(key);
+      pushError(errorMessage(e));
     });
-    return promise;
   }
 
   const { startListener, stopListener, stopAllListeners, startAllListeners } =
     useSignalListeners({
       config,
       connectionStatus,
-      onFrame: (accountNumber, frame) => {
-        enqueueIncomingFrame(accountNumber, frame);
+      onEnvelope: (accountNumber, envelope) => {
+        enqueueIncomingEnvelope(accountNumber, envelope);
       },
       onError: (message) => {
         pushError(message);
@@ -450,10 +434,8 @@ export function useSignalHub() {
       ]);
       mergeProfiles(profileList);
       const account = accounts.value.find((item) => item.id === accountId);
-      if (account) {
-        for (const profile of profileList) {
-          void ensureProfileAvatar(account, profile);
-        }
+      if (account && apiStatus.value === "online") {
+        syncAccountIfStale(account);
       }
       if (chatList.length > 0) {
         await selectChat(chatList[0].id);
@@ -498,21 +480,23 @@ export function useSignalHub() {
       account,
     );
     for (const error of errors) pushError(error);
-    for (const profile of profileList) {
-      void ensureProfileAvatar(account, profile);
-    }
+    mergeProfiles(profileList);
     if (selectedAccountId.value === account.id) {
       await reloadChats();
     }
+    await ensureProfileAvatars(account, profileList);
   }
 
   async function handleConfigSaved(saved: SignalConfig): Promise<void> {
     config.value = saved;
     popups.close("settings");
     stopAllListeners();
+    lastAccountSync.clear();
     apiStatus.value = "offline";
     const status = await updateApiHealth();
-    if (status !== "online") {
+    if (status === "online") {
+      for (const account of accounts.value) syncAccountIfStale(account);
+    } else {
       pushError(apiStatusError(status));
     }
   }
@@ -525,18 +509,16 @@ export function useSignalHub() {
       try {
         await ensureApiOnline();
         startListener(account.number);
-        void initializeAccountChats(account).catch((e) => {
-          pushError(errorMessage(e));
-        });
+        syncAccountIfStale(account);
       } catch (e) {
         pushError(errorMessage(e));
       }
     }
   }
 
-  async function handleIncomingFrame(
+  async function handleIncomingEnvelope(
     accountNumber: string,
-    frame: unknown,
+    envelope: Record<string, unknown>,
   ): Promise<void> {
     const account = accounts.value.find(
       (item) => item.number === accountNumber,
@@ -557,7 +539,6 @@ export function useSignalHub() {
     }): void => {
       if (result.profile) {
         upsertProfileLocal(result.profile);
-        void ensureProfileAvatar(account, result.profile);
       }
       if (result.chat && result.message) sawMessage = true;
       if (result.message?.expiresAt != null) hasExpiringMessage = true;
@@ -598,43 +579,15 @@ export function useSignalHub() {
       }
     };
 
-    const currentConfig = config.value;
-    const resolveGroup = async (identifier: string) => {
-      if (!currentConfig) return null;
-      try {
-        const groups = await loadSignalGroups(account, currentConfig);
-        const group = groups.find((item) => {
-          if (!item.id) return false;
-          return (
-            normalizeGroupIdentifier(item.id) === identifier ||
-            (item.internal_id
-              ? normalizeGroupIdentifier(item.internal_id) === identifier
-              : false)
-          );
-        });
-        if (!group) {
-          return { name: null, members: [], found: false };
-        }
-        return {
-          name: group.name ?? null,
-          members: Array.isArray(group.members) ? group.members : [],
-          found: true,
-        };
-      } catch (e) {
-        console.warn("Could not resolve Signal group");
-        return null;
-      }
-    };
-
     try {
-      await ingestSignalFrame(account, frame, {
-        resolveGroup,
+      await ingestSignalEnvelope(account, envelope, {
         onResult: applyResult,
         onError: (error) => {
           frameHadError = true;
           pushError(`Could not process incoming message: ${errorMessage(error)}`);
           console.error("Could not ingest Signal envelope");
         },
+        onGroupUpdate: () => syncAccountIfStale(account),
       });
     } catch (e) {
       frameHadError = true;
@@ -914,7 +867,9 @@ export function useSignalHub() {
         popups.open("settings", { queue: true });
       } else {
         const status = await updateApiHealth();
-        if (status !== "online") {
+        if (status === "online") {
+          for (const account of accounts.value) syncAccountIfStale(account);
+        } else {
           pushError(apiStatusError(status));
         }
       }

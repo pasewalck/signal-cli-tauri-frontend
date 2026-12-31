@@ -22,6 +22,16 @@ const getDb = lazySingleton(async () => {
   return db;
 });
 
+type Db = Awaited<ReturnType<typeof getDb>>;
+
+async function prepareDeletion(db: Db): Promise<void> {
+  await db.execute("PRAGMA secure_delete = ON");
+}
+
+async function checkpointDeletion(db: Db): Promise<void> {
+  await db.select("PRAGMA wal_checkpoint(TRUNCATE)");
+}
+
 async function selectOne<T>(
   sql: string,
   params?: unknown[],
@@ -327,23 +337,21 @@ export async function listChats(
 
   const limit =
     options.limit === undefined
-      ? null
-      : Math.min(Math.max(Math.trunc(options.limit), 1), 500);
+      ? -1
+      : Number.isFinite(options.limit)
+        ? Math.min(Math.max(Math.trunc(options.limit), 1), 500)
+        : 1;
   const offset =
     options.offset === undefined
       ? 0
-      : Math.max(0, Math.trunc(options.offset));
+      : Number.isFinite(options.offset)
+        ? Math.max(0, Math.trunc(options.offset))
+        : 0;
 
-  if (limit !== null) {
-    params.push(limit);
-    sql += ` LIMIT $${params.length}`;
-    if (offset > 0) {
-      params.push(offset);
-      sql += ` OFFSET $${params.length}`;
-    }
-  } else if (offset > 0) {
-    sql += ` LIMIT -1 OFFSET ${offset}`;
-  }
+  params.push(limit);
+  sql += ` LIMIT $${params.length}`;
+  params.push(offset);
+  sql += ` OFFSET $${params.length}`;
 
   const rows = await db.select<ChatRow[]>(sql, params);
   return rows.map(mapChat);
@@ -708,7 +716,7 @@ export async function purgeExpiredMessages(
   );
   if (rows.length === 0) return [];
 
-  await db.execute("PRAGMA secure_delete = ON");
+  await prepareDeletion(db);
   const ids = rows.map((row) => row.id);
   for (const chunk of chunkValues(ids)) {
     const placeholders = chunk.map((_, index) => `$${index + 1}`).join(", ");
@@ -728,7 +736,7 @@ export async function purgeExpiredMessages(
       [now, ...chunk],
     );
   }
-  await db.select("PRAGMA wal_checkpoint(TRUNCATE)");
+  await checkpointDeletion(db);
   return rows.map(mapMessage);
 }
 
@@ -800,29 +808,33 @@ async function deleteScopedMessages(
 ): Promise<number> {
   const db = await getDb();
   const now = Date.now();
+  await prepareDeletion(db);
+  let affected = 0;
   if (scope === "chat") {
     if (!options.chatId) throw new Error("Chat is required.");
     const result = await db.execute("DELETE FROM messages WHERE chat_id = $1", [
       options.chatId,
     ]);
+    affected = result.rowsAffected;
     await touchChat(options.chatId, now);
-    return result.rowsAffected;
-  }
-  if (scope === "account") {
+  } else if (scope === "account") {
     if (!options.accountId) throw new Error("Account is required.");
     const result = await db.execute(
       "DELETE FROM messages WHERE account_id = $1",
       [options.accountId],
     );
+    affected = result.rowsAffected;
     await db.execute(
       "UPDATE chats SET updated_at = $1 WHERE account_id = $2",
       [now, options.accountId],
     );
-    return result.rowsAffected;
+  } else {
+    const result = await db.execute("DELETE FROM messages");
+    affected = result.rowsAffected;
+    await db.execute("UPDATE chats SET updated_at = $1", [now]);
   }
-  const result = await db.execute("DELETE FROM messages");
-  await db.execute("UPDATE chats SET updated_at = $1", [now]);
-  return result.rowsAffected;
+  await checkpointDeletion(db);
+  return affected;
 }
 
 export async function deleteMessageHistory(
@@ -834,10 +846,9 @@ export async function deleteMessageHistory(
 
 export async function removeAccount(accountId: number): Promise<void> {
   const db = await getDb();
-  await db.execute("DELETE FROM messages WHERE account_id = $1", [accountId]);
-  await db.execute("DELETE FROM profiles WHERE account_id = $1", [accountId]);
-  await db.execute("DELETE FROM chats WHERE account_id = $1", [accountId]);
+  await prepareDeletion(db);
   await db.execute("DELETE FROM accounts WHERE id = $1", [accountId]);
+  await checkpointDeletion(db);
 }
 
 export async function upsertProfile(

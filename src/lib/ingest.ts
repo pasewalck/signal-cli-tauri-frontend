@@ -3,14 +3,10 @@ import {
   editMessageContent,
   getChat,
   getChatByIdentifier,
-  getChatMembers,
   getOrCreateChat,
   insertMessage,
-  listProfiles,
   markMessageDeletedByTarget,
   setChatExpiration,
-  setChatRemovedFromGroup,
-  updateChatMembers,
   upsertProfile,
 } from "./db";
 import type {
@@ -108,16 +104,10 @@ interface ParsedGroupUpdate {
   expirationTime?: number;
 }
 
-export interface ResolvedGroup {
-  name: string | null;
-  members: string[];
-  found?: boolean;
-}
-
 export interface IngestOptions {
-  resolveGroup?: (identifier: string) => Promise<ResolvedGroup | null>;
   onResult?: (result: IngestResult) => void;
-  onError?: (error: unknown, envelope: JsonObject) => void;
+  onError?: (error: unknown) => void;
+  onGroupUpdate?: () => void;
 }
 
 function isObject(value: unknown): value is JsonObject {
@@ -616,36 +606,6 @@ function parseSentMessage(
 const MAX_ATTACHMENTS_PER_MESSAGE = 100;
 const MAX_ATTACHMENTS_JSON_CHARS = 1024 * 1024;
 
-function extractEnvelopes(value: unknown): JsonObject[] {
-  const envelopes: JsonObject[] = [];
-  const stack: unknown[] = [value];
-
-  while (stack.length > 0) {
-    const current = stack.pop();
-    if (Array.isArray(current)) {
-      for (let index = current.length - 1; index >= 0; index -= 1) {
-        stack.push(current[index]);
-      }
-      continue;
-    }
-    if (!isObject(current)) continue;
-
-    if (isObject(current.envelope)) {
-      envelopes.push(current.envelope);
-      continue;
-    }
-    if (isObject(current.params)) {
-      stack.push(current.params);
-    } else if (isObject(current.result)) {
-      stack.push(current.result);
-    } else if (Array.isArray(current.payload)) {
-      stack.push(current.payload);
-    }
-  }
-
-  return envelopes;
-}
-
 async function persistProfile(
   accountId: number,
   profile: ParsedProfile | null,
@@ -660,56 +620,15 @@ async function persistProfile(
   );
 }
 
-function isSelfMember(account: Account, identifier: string): boolean {
-  return (
-    identifier === account.number ||
-    (account.uuid !== null && identifier === account.uuid)
-  );
-}
-
-function memberDisplayName(
-  account: Account,
-  profiles: Profile[],
-  identifier: string,
-): string {
-  if (isSelfMember(account, identifier)) return "You";
-  const profile = profiles.find(
-    (item) =>
-      item.identifier === identifier ||
-      item.number === identifier ||
-      item.uuid === identifier,
-  );
-  return (
-    profile?.name?.trim() ||
-    profile?.profileName?.trim() ||
-    profile?.number?.trim() ||
-    identifier
-  );
-}
-
-function formatMemberList(
-  account: Account,
-  profiles: Profile[],
-  identifiers: string[],
-): string {
-  return identifiers
-    .map((identifier) => memberDisplayName(account, profiles, identifier))
-    .join(", ");
-}
-
 async function ingestGroupUpdate(
   account: Account,
   update: ParsedGroupUpdate,
-  resolveGroup?: IngestOptions["resolveGroup"],
 ): Promise<IngestResult[]> {
   const existing = await getChatByIdentifier(
     account.id,
     update.chatIdentifier,
   );
-  const resolved = resolveGroup
-    ? await resolveGroup(update.chatIdentifier)
-    : null;
-  const chatName = resolved?.name ?? update.chatName ?? existing?.name ?? null;
+  const chatName = update.chatName ?? existing?.name ?? null;
   const chat = await getOrCreateChat(
     account.id,
     update.chatIdentifier,
@@ -717,74 +636,10 @@ async function ingestGroupUpdate(
     chatName,
   );
   const profile = await persistProfile(account.id, update.profile);
-  const previousMembers = existing ? await getChatMembers(existing.id) : null;
-  const groupMissing = resolved?.found === false;
-  const nextMembers = groupMissing ? null : (resolved?.members ?? null);
   const lines: string[] = [];
-  const previousRemoved = existing?.removedFromGroup ?? false;
-  const selfInNextMembers =
-    nextMembers === null
-      ? null
-      : nextMembers.some((member) => isSelfMember(account, member));
-  const ownRemoved =
-    groupMissing ||
-    (selfInNextMembers !== null &&
-      nextMembers !== null &&
-      nextMembers.length > 0 &&
-      !selfInNextMembers);
-  let removedMembers: string[] = [];
 
-  if (
-    existing?.name &&
-    resolved?.name &&
-    existing.name !== resolved.name
-  ) {
-    lines.push(`Group name changed to ${resolved.name}`);
-  }
-
-  if (nextMembers) {
-    if (previousMembers) {
-      const previousSet = new Set(previousMembers);
-      const nextSet = new Set(nextMembers);
-      const added = nextMembers.filter((member) => !previousSet.has(member));
-      const removed = previousMembers.filter((member) => !nextSet.has(member));
-      removedMembers = removed;
-      if (added.length > 0 || removed.length > 0) {
-        const profiles = await listProfiles(account.id);
-        if (added.length > 0) {
-          lines.push(
-            `${formatMemberList(account, profiles, added)} joined the group`,
-          );
-        }
-        if (removed.length > 0) {
-          lines.push(
-            `${formatMemberList(account, profiles, removed)} left the group`,
-          );
-        }
-      }
-    }
-    await updateChatMembers(chat.id, nextMembers);
-  }
-
-  const selfInRemoved = removedMembers.some((member) =>
-    isSelfMember(account, member),
-  );
-  if (ownRemoved && !previousRemoved && !selfInRemoved) {
-    lines.push("You were removed from the group");
-  }
-
-  let nextRemoved = previousRemoved;
-  if (ownRemoved) {
-    nextRemoved = true;
-  } else if (
-    resolved &&
-    resolved.found !== false &&
-    selfInNextMembers === true
-  ) {
-    nextRemoved = false;
-  }
-  if (nextRemoved !== previousRemoved) {
-    await setChatRemovedFromGroup(chat.id, nextRemoved);
+  if (existing?.name && update.chatName && existing.name !== update.chatName) {
+    lines.push(`Group name changed to ${update.chatName}`);
   }
 
   const previousExpiration = existing?.expirationTime ?? null;
@@ -829,9 +684,9 @@ async function ingestGroupUpdate(
   }));
 }
 
-export async function ingestSignalFrame(
+export async function ingestSignalEnvelope(
   account: Account,
-  frame: unknown,
+  envelope: JsonObject,
   options: IngestOptions = {},
 ): Promise<IngestResult[]> {
   const results: IngestResult[] = [];
@@ -840,128 +695,119 @@ export async function ingestSignalFrame(
     options.onResult?.(result);
   };
 
-  for (const envelope of extractEnvelopes(frame)) {
-    try {
-      const deletion = parseDeletion(envelope, account.number);
-      if (deletion) {
-        const deleted = await markMessageDeletedByTarget(
-          account.id,
-          deletion.chatIdentifier,
-          deletion.targetTimestamp,
-          deletion.direction,
-          deletion.sender,
-        );
-        if (deleted) {
-          const chat = await getChat(deleted.chatId);
-          addResult({
-            updatedMessages: [deleted],
-            chat: chat ?? undefined,
-          });
-        }
-        continue;
-      }
-
-      const edit = parseEdit(envelope, account.number);
-      if (edit) {
-        await persistProfile(account.id, edit.profile);
-        const updated = await editMessageContent(
-          account.id,
-          edit.chatIdentifier,
-          edit.targetTimestamp,
-          edit.body,
-          edit.attachmentsJson,
-          "text",
-          edit.direction,
-          edit.sender,
-        );
-        if (updated) {
-          const chat = await getChat(updated.chatId);
-          addResult({ updatedMessages: [updated], chat: chat ?? undefined });
-        }
-        continue;
-      }
-
-      const reaction = parseReaction(envelope, account.number);
-      if (reaction) {
-        await persistProfile(account.id, reaction.profile);
-        const updated = await applyReaction(
-          account.id,
-          reaction.chatIdentifier,
-          reaction.chatType,
-          reaction.chatName,
-          reaction.targetTimestamp,
-          reaction.emoji,
-          reaction.reactor,
-          reaction.remove,
-        );
-        if (updated) {
-          addResult({ updatedMessages: [updated] });
-        }
-        continue;
-      }
-
-      const groupUpdate = parseGroupUpdate(envelope, account.number);
-      if (groupUpdate) {
-        const groupResults = await ingestGroupUpdate(
-          account,
-          groupUpdate,
-          options.resolveGroup,
-        );
-        for (const result of groupResults) addResult(result);
-        continue;
-      }
-
-      const parsed = parseEnvelope(
-        envelope,
-        account.number,
-        Date.now(),
-      );
-      if (!parsed) continue;
-
-      const chat = await getOrCreateChat(
+  try {
+    const deletion = parseDeletion(envelope, account.number);
+    if (deletion) {
+      const deleted = await markMessageDeletedByTarget(
         account.id,
-        parsed.chatIdentifier,
-        parsed.chatType,
-        parsed.chatName,
+        deletion.chatIdentifier,
+        deletion.targetTimestamp,
+        deletion.direction,
+        deletion.sender,
       );
-      if (parsed.expirationTime !== undefined) {
-        await setChatExpiration(chat.id, parsed.expirationTime);
+      if (deleted) {
+        const chat = await getChat(deleted.chatId);
+        addResult({
+          updatedMessages: [deleted],
+          chat: chat ?? undefined,
+        });
       }
-      const profile = await persistProfile(account.id, parsed.profile);
-      const effectiveExpiration =
-        parsed.expirationTime !== undefined
-          ? parsed.expirationTime
-          : (chat.expirationTime ?? 0);
-      const expiresAt =
-        parsed.messageType === "system"
-          ? null
-          : (parsed.expiresAt ??
-            (effectiveExpiration > 0
-              ? Date.now() + effectiveExpiration * 1000
-              : null));
+      return results;
+    }
 
-      const message = await insertMessage({
-        accountId: account.id,
-        chatId: chat.id,
-        signalTimestamp: parsed.signalTimestamp,
-        direction: parsed.direction,
-        sender: parsed.sender,
-        body: parsed.body,
-        messageType: parsed.messageType,
-        failed: parsed.failed,
-        attachmentsJson: parsed.attachmentsJson,
-        expiresAt,
-        isRead: parsed.messageType === "system",
-      });
-
-      const updatedChat = (await getChat(chat.id)) ?? chat;
-      addResult({ chat: updatedChat, message, profile });
-    } catch (error) {
-      if (options.onError) {
-        options.onError(error, envelope);
-      } else {
-        console.error("Could not ingest Signal envelope");
+    const edit = parseEdit(envelope, account.number);
+    if (edit) {
+      await persistProfile(account.id, edit.profile);
+      const updated = await editMessageContent(
+        account.id,
+        edit.chatIdentifier,
+        edit.targetTimestamp,
+        edit.body,
+        edit.attachmentsJson,
+        "text",
+        edit.direction,
+        edit.sender,
+      );
+      if (updated) {
+        const chat = await getChat(updated.chatId);
+        addResult({ updatedMessages: [updated], chat: chat ?? undefined });
       }
+      return results;
+    }
+
+    const reaction = parseReaction(envelope, account.number);
+    if (reaction) {
+      await persistProfile(account.id, reaction.profile);
+      const updated = await applyReaction(
+        account.id,
+        reaction.chatIdentifier,
+        reaction.chatType,
+        reaction.chatName,
+        reaction.targetTimestamp,
+        reaction.emoji,
+        reaction.reactor,
+        reaction.remove,
+      );
+      if (updated) {
+        addResult({ updatedMessages: [updated] });
+      }
+      return results;
+    }
+
+    const groupUpdate = parseGroupUpdate(envelope, account.number);
+    if (groupUpdate) {
+      const groupResults = await ingestGroupUpdate(account, groupUpdate);
+      for (const result of groupResults) addResult(result);
+      options.onGroupUpdate?.();
+      return results;
+    }
+
+    const parsed = parseEnvelope(envelope, account.number, Date.now());
+    if (!parsed) return results;
+
+    const chat = await getOrCreateChat(
+      account.id,
+      parsed.chatIdentifier,
+      parsed.chatType,
+      parsed.chatName,
+    );
+    if (parsed.expirationTime !== undefined) {
+      await setChatExpiration(chat.id, parsed.expirationTime);
+    }
+    const profile = await persistProfile(account.id, parsed.profile);
+    const effectiveExpiration =
+      parsed.expirationTime !== undefined
+        ? parsed.expirationTime
+        : (chat.expirationTime ?? 0);
+    const expiresAt =
+      parsed.messageType === "system"
+        ? null
+        : (parsed.expiresAt ??
+          (effectiveExpiration > 0
+            ? Date.now() + effectiveExpiration * 1000
+            : null));
+
+    const message = await insertMessage({
+      accountId: account.id,
+      chatId: chat.id,
+      signalTimestamp: parsed.signalTimestamp,
+      direction: parsed.direction,
+      sender: parsed.sender,
+      body: parsed.body,
+      messageType: parsed.messageType,
+      failed: parsed.failed,
+      attachmentsJson: parsed.attachmentsJson,
+      expiresAt,
+      isRead: parsed.messageType === "system",
+    });
+
+    const updatedChat = (await getChat(chat.id)) ?? chat;
+    addResult({ chat: updatedChat, message, profile });
+  } catch (error) {
+    if (options.onError) {
+      options.onError(error);
+    } else {
+      console.error("Could not ingest Signal envelope");
     }
   }
 
