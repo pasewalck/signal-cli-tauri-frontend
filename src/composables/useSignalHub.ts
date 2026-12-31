@@ -13,6 +13,7 @@ import {
   removeAccount as deleteAccount,
   setChatExpiration,
   updateMessageSendResult,
+  vacuumDatabase,
 } from "../lib/db";
 import { ingestSignalFrame } from "../lib/ingest";
 import { SignalApiClient, type ApiStatus } from "../lib/signalApi";
@@ -698,14 +699,10 @@ export function useSignalHub() {
       const latestTimestamp =
         messages.value[messages.value.length - 1]?.signalTimestamp ?? 0;
       const localTimestamp = Math.max(Date.now(), latestTimestamp + 1);
-      const pendingRaw = JSON.stringify({
-        local: true,
-        pending: true,
-        account: account.number,
-        recipient: chat.identifier,
-        message: text,
-        timestamp: localTimestamp,
-      });
+      const expiresAt =
+        chat.expirationTime && chat.expirationTime > 0
+          ? localTimestamp + chat.expirationTime * 1000
+          : null;
 
       pendingMessage = await insertMessage({
         accountId: account.id,
@@ -716,7 +713,7 @@ export function useSignalHub() {
         body: text,
         messageType: "text",
         failed: false,
-        rawJson: pendingRaw,
+        expiresAt,
       });
       if (!pendingMessage) {
         throw new Error("Could not create outgoing message.");
@@ -724,6 +721,9 @@ export function useSignalHub() {
 
       messageInput.value = "";
       upsertMessage(pendingMessage);
+      if (pendingMessage.expiresAt != null) {
+        void scheduleExpiry();
+      }
       const pendingChat = await getChat(chat.id);
       if (pendingChat) upsertChat(pendingChat);
 
@@ -735,20 +735,11 @@ export function useSignalHub() {
       const response = responses[0];
       const serverTimestamp = response?.timestamp ?? localTimestamp;
       const error = response?.error ?? null;
-      const finalRaw = JSON.stringify({
-        local: true,
-        account: account.number,
-        recipient: chat.identifier,
-        message: text,
-        timestamp: serverTimestamp,
-        error,
-      });
 
       const updated = await updateMessageSendResult(
         pendingMessage.id,
         serverTimestamp,
         Boolean(error),
-        finalRaw,
       );
       if (updated) {
         upsertMessage(updated);
@@ -766,11 +757,6 @@ export function useSignalHub() {
             pendingMessage.id,
             pendingMessage.signalTimestamp,
             true,
-            JSON.stringify({
-              local: true,
-              failed: true,
-              error: message,
-            }),
           );
           if (updated) {
             upsertMessage(updated);
@@ -835,13 +821,6 @@ export function useSignalHub() {
         body: disappearingUpdateMessage(seconds),
         messageType: "system",
         failed: false,
-        rawJson: JSON.stringify({
-          local: true,
-          system: true,
-          account: account.number,
-          chatId: chat.id,
-          expirationTime: seconds,
-        }),
         expiresAt: null,
         isRead: true,
       });
@@ -875,6 +854,11 @@ export function useSignalHub() {
       config.value = await loadSignalConfig();
       accounts.value = await listAccounts();
       await purgeExpired();
+      try {
+        await vacuumDatabase();
+      } catch {
+        console.error("Could not vacuum database");
+      }
       if (accounts.value.length > 0) {
         await selectAccount(accounts.value[0].id);
       }

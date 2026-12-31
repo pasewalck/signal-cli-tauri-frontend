@@ -718,7 +718,6 @@ function formatMemberList(
 async function ingestGroupUpdate(
   account: Account,
   update: ParsedGroupUpdate,
-  rawJson: string,
   resolveGroup?: IngestOptions["resolveGroup"],
 ): Promise<IngestResult[]> {
   const existing = await getChatByIdentifier(
@@ -831,7 +830,6 @@ async function ingestGroupUpdate(
       messageType: "system",
       failed: false,
       attachmentsJson: null,
-      rawJson,
       expiresAt: null,
       isRead: true,
     });
@@ -862,7 +860,6 @@ export async function ingestSignalFrame(
 
   for (const envelope of extractEnvelopes(frame)) {
     try {
-      const rawJson = JSON.stringify(envelope);
       const updatedMessages = await applyReceiptsFromEnvelope(account, envelope);
       if (updatedMessages.length > 0) {
         addResult({ updatedMessages });
@@ -897,7 +894,6 @@ export async function ingestSignalFrame(
           edit.body,
           edit.attachmentsJson,
           "text",
-          rawJson,
           edit.direction,
           edit.sender,
         );
@@ -932,7 +928,6 @@ export async function ingestSignalFrame(
         const groupResults = await ingestGroupUpdate(
           account,
           groupUpdate,
-          rawJson,
           options.resolveGroup,
         );
         for (const result of groupResults) addResult(result);
@@ -956,6 +951,17 @@ export async function ingestSignalFrame(
         await setChatExpiration(chat.id, parsed.expirationTime);
       }
       const profile = await persistProfile(account.id, parsed.profile);
+      const effectiveExpiration =
+        parsed.expirationTime !== undefined
+          ? parsed.expirationTime
+          : (chat.expirationTime ?? 0);
+      const expiresAt =
+        parsed.messageType === "system"
+          ? null
+          : (parsed.expiresAt ??
+            (effectiveExpiration > 0
+              ? Date.now() + effectiveExpiration * 1000
+              : null));
 
       const message = await insertMessage({
         accountId: account.id,
@@ -967,8 +973,7 @@ export async function ingestSignalFrame(
         messageType: parsed.messageType,
         failed: parsed.failed,
         attachmentsJson: parsed.attachmentsJson,
-        rawJson,
-        expiresAt: parsed.expiresAt,
+        expiresAt,
         isRead: parsed.messageType === "system",
       });
 

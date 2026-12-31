@@ -28,15 +28,10 @@ export async function sendAndStoreMessage(
     const response = responses[0];
     const timestamp = response?.timestamp ?? now;
     const error = response?.error ?? null;
-
-    const rawJson = JSON.stringify({
-      local: true,
-      account: account.number,
-      recipient,
-      message,
-      timestamp,
-      error,
-    });
+    const expiresAt =
+      chat.expirationTime && chat.expirationTime > 0
+        ? timestamp + chat.expirationTime * 1000
+        : null;
 
     const stored = await insertMessage({
       accountId: account.id,
@@ -47,7 +42,7 @@ export async function sendAndStoreMessage(
       body: message,
       messageType: "text",
       failed: Boolean(error),
-      rawJson,
+      expiresAt,
     });
 
     if (stored) {

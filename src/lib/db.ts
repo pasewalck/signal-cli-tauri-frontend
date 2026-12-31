@@ -15,7 +15,11 @@ import type {
 
 const DB_URL = "sqlite:signal-cli-hub.db";
 
-const getDb = lazySingleton(() => Database.load(DB_URL));
+const getDb = lazySingleton(async () => {
+  const db = await Database.load(DB_URL);
+  await db.execute("PRAGMA secure_delete = ON");
+  return db;
+});
 
 async function selectOne<T>(
   sql: string,
@@ -88,7 +92,7 @@ function mapChat(row: ChatRow): Chat {
 }
 
 const MESSAGE_COLUMNS =
-  "id, account_id AS accountId, chat_id AS chatId, signal_timestamp AS signalTimestamp, direction, sender, body, message_type AS messageType, failed, attachments_json AS attachmentsJson, is_delivered AS isDelivered, is_read AS isRead, reactions_json AS reactionsJson, expires_at AS expiresAt, raw_json AS rawJson";
+  "id, account_id AS accountId, chat_id AS chatId, signal_timestamp AS signalTimestamp, direction, sender, body, message_type AS messageType, failed, attachments_json AS attachmentsJson, is_delivered AS isDelivered, is_read AS isRead, reactions_json AS reactionsJson, expires_at AS expiresAt";
 
 interface MessageRow {
   id: number;
@@ -105,7 +109,6 @@ interface MessageRow {
   isRead: number;
   reactionsJson: string;
   expiresAt: number | null;
-  rawJson: string;
 }
 
 function parseReactions(raw: string): Reaction[] {
@@ -145,7 +148,6 @@ function mapMessage(row: MessageRow): Message {
     isRead: row.isRead !== 0,
     reactions: parseReactions(row.reactionsJson),
     expiresAt: row.expiresAt,
-    rawJson: row.rawJson,
   };
 }
 
@@ -450,7 +452,6 @@ export interface NewMessage {
   messageType: MessageType;
   failed?: boolean;
   attachmentsJson?: string | null;
-  rawJson: string;
   expiresAt?: number | null;
   isRead?: boolean;
 }
@@ -459,11 +460,13 @@ export async function insertMessage(
   input: NewMessage,
 ): Promise<Message | null> {
   const db = await getDb();
+  const expiresAt =
+    input.messageType === "system" ? null : (input.expiresAt ?? null);
   const result = await db.execute(
     `INSERT OR IGNORE INTO messages (
  account_id, chat_id, signal_timestamp, direction, sender,
- body, message_type, failed, attachments_json, raw_json, expires_at, is_read
- ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
+ body, message_type, failed, attachments_json, expires_at, is_read
+ ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
     [
       input.accountId,
       input.chatId,
@@ -474,19 +477,18 @@ export async function insertMessage(
       input.messageType,
       input.failed ? 1 : 0,
       input.attachmentsJson ?? null,
-      input.rawJson,
-      input.expiresAt ?? null,
+      expiresAt,
       input.isRead ? 1 : 0,
     ],
   );
   if (result.rowsAffected === 0 || !result.lastInsertId) {
-    if (input.expiresAt != null) {
+    if (expiresAt != null) {
       const update = await db.execute(
         `UPDATE messages SET expires_at = $1
  WHERE account_id = $2 AND chat_id = $3 AND signal_timestamp = $4
  AND direction = $5 AND expires_at IS NULL`,
         [
-          input.expiresAt,
+          expiresAt,
           input.accountId,
           input.chatId,
           input.signalTimestamp,
@@ -559,20 +561,19 @@ export async function updateMessageSendResult(
   messageId: number,
   signalTimestamp: number,
   failed: boolean,
-  rawJson: string,
 ): Promise<Message | null> {
   const db = await getDb();
   const result = await db.execute(
     `UPDATE OR IGNORE messages
-     SET signal_timestamp = $1, failed = $2, raw_json = $3
-     WHERE id = $4`,
-    [signalTimestamp, failed ? 1 : 0, rawJson, messageId],
+     SET signal_timestamp = $1, failed = $2
+     WHERE id = $3`,
+    [signalTimestamp, failed ? 1 : 0, messageId],
   );
   if (result.rowsAffected === 0) {
-    await db.execute(
-      "UPDATE messages SET failed = $1, raw_json = $2 WHERE id = $3",
-      [failed ? 1 : 0, rawJson, messageId],
-    );
+    await db.execute("UPDATE messages SET failed = $1 WHERE id = $2", [
+      failed ? 1 : 0,
+      messageId,
+    ]);
   }
   return selectMessageById(messageId);
 }
@@ -584,7 +585,6 @@ export async function editMessageContent(
   body: string | null,
   attachmentsJson: string | null,
   messageType: MessageType,
-  rawJson: string,
   direction: MessageDirection,
   sender: string | null,
 ): Promise<Message | null> {
@@ -598,9 +598,9 @@ export async function editMessageContent(
   const db = await getDb();
   await db.execute(
     `UPDATE messages
-     SET body = $1, attachments_json = $2, message_type = $3, raw_json = $4
-     WHERE id = $5`,
-    [body, attachmentsJson, messageType, rawJson, target.id],
+     SET body = $1, attachments_json = $2, message_type = $3
+     WHERE id = $4`,
+    [body, attachmentsJson, messageType, target.id],
   );
   await touchChat(target.chatId);
   return selectMessageById(target.id);
@@ -735,6 +735,7 @@ export async function purgeExpiredMessages(
   );
   if (rows.length === 0) return [];
 
+  await db.execute("PRAGMA secure_delete = ON");
   const ids = rows.map((row) => row.id);
   const placeholders = ids.map((_, index) => `$${index + 1}`).join(", ");
   await db.execute(`DELETE FROM messages WHERE id IN (${placeholders})`, ids);
@@ -747,7 +748,15 @@ export async function purgeExpiredMessages(
     `UPDATE chats SET updated_at = $1 WHERE id IN (${chatPlaceholders})`,
     [now, ...chatIds],
   );
+  await db.select("PRAGMA wal_checkpoint(TRUNCATE)");
   return rows.map(mapMessage);
+}
+
+export async function vacuumDatabase(): Promise<void> {
+  const db = await getDb();
+  await db.select("PRAGMA wal_checkpoint(TRUNCATE)");
+  await db.execute("VACUUM");
+  await db.select("PRAGMA wal_checkpoint(TRUNCATE)");
 }
 
 export async function markIncomingRead(chatId: number): Promise<Message[]> {

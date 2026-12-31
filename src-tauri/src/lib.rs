@@ -40,7 +40,6 @@ CREATE TABLE IF NOT EXISTS messages (
     is_read INTEGER NOT NULL DEFAULT 0,
     reactions_json TEXT NOT NULL DEFAULT '[]',
     expires_at INTEGER,
-    raw_json TEXT NOT NULL,
     UNIQUE(account_id, chat_id, signal_timestamp, direction)
 );
 

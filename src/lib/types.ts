@@ -49,7 +49,6 @@ export interface Message {
   isRead: boolean;
   reactions: Reaction[];
   expiresAt: number | null;
-  rawJson?: string;
 }
 
 export interface Profile {
