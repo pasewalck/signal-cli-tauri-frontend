@@ -414,6 +414,23 @@ export function useSignalHub() {
         upsertChat(updatedChat);
       }
       accounts.value = freshAccounts;
+
+      if (chat.chatType === "group" && chat.removedFromGroup) return;
+      const currentConfig = config.value;
+      if (!currentConfig) return;
+      const client = new SignalApiClient(currentConfig);
+      for (const message of unread) {
+        try {
+          await client.sendReceipt(
+            account.number,
+            message.sender ?? chat.identifier,
+            "read",
+            message.signalTimestamp,
+          );
+        } catch {
+          console.warn("Could not send read receipt");
+        }
+      }
     } catch (e) {
       console.error("Could not acknowledge incoming messages");
     }

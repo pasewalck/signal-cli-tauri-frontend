@@ -48,6 +48,8 @@ export interface ReceiveConnection {
   token: string;
 }
 
+export type ReceiptType = "read" | "viewed";
+
 const API_ENDPOINTS = {
   ACCOUNTS: "/v1/accounts",
   ACCOUNT_USERNAME: "/v1/accounts/",
@@ -55,6 +57,7 @@ const API_ENDPOINTS = {
   RECEIVE: "/v1/receive/",
   SEND: "/v2/send",
   GROUPS: "/v1/groups/",
+  RECEIPTS: "/v1/receipts/",
   PROFILES: "/v1/profiles/",
   CONTACTS: "/v1/contacts/",
   DEVICES: "/v1/devices/",
@@ -543,6 +546,19 @@ export class SignalApiClient {
   async addDevice(accountNumber: string, uri: string): Promise<void> {
     await this.postJson(this.endpoint(API_ENDPOINTS.DEVICES, accountNumber), {
       uri,
+    });
+  }
+
+  async sendReceipt(
+    accountNumber: string,
+    recipient: string,
+    receiptType: ReceiptType,
+    timestamp: number,
+  ): Promise<void> {
+    await this.postJson(this.endpoint(API_ENDPOINTS.RECEIPTS, accountNumber), {
+      recipient,
+      receipt_type: receiptType,
+      timestamp,
     });
   }
 
