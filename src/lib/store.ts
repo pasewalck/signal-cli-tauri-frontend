@@ -27,6 +27,14 @@ export function normalizeApiUrl(input: string): string {
   if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
     throw new Error("Signal API URL must use http:// or https://.");
   }
+  if (parsed.username || parsed.password) {
+    throw new Error("Signal API URL must not include credentials.");
+  }
+  if (parsed.search || parsed.hash) {
+    throw new Error(
+      "Signal API URL must not include a query string or fragment.",
+    );
+  }
   return value;
 }
 

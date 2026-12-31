@@ -7,8 +7,10 @@
   ],
   "permissions": [
     "core:default",
-    "opener:default",
-    "store:default",
+    "store:allow-load",
+    "store:allow-get",
+    "store:allow-set",
+    "store:allow-save",
     "sql:default",
     "sql:allow-execute",
     "websocket:default",
@@ -23,7 +25,7 @@
         }
       ]
     },
-    "dialog:default",
+    "dialog:allow-save",
     "fs:allow-write-file"
   ]
 }
