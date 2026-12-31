@@ -6,6 +6,9 @@ import { fileURLToPath } from 'node:url';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const configPath = resolve(root, 'src-tauri/tauri.conf.json');
+const packagePath = resolve(root, 'package.json');
+const cargoTomlPath = resolve(root, 'src-tauri/Cargo.toml');
+const cargoLockPath = resolve(root, 'src-tauri/Cargo.lock');
 
 const run = (command, args) =>
   execFileSync(command, args, { cwd: root, stdio: 'inherit' });
@@ -25,6 +28,39 @@ const succeeds = (command, args) => {
 const fail = (message) => {
   console.error(`Error: ${message}`);
   process.exit(1);
+};
+
+const cargoTomlVersion = (content) => {
+  const match = content.match(/^\[package\][\s\S]*?^version\s*=\s*"([^"]+)"/m);
+  if (!match) fail('Could not read version from src-tauri/Cargo.toml.');
+  return match[1];
+};
+
+const updateCargoTomlVersion = (content, version) => {
+  const pattern = /^(\[package\][\s\S]*?^version\s*=\s*")[^"]+(")/m;
+  if (!pattern.test(content)) {
+    fail('Could not find package version in src-tauri/Cargo.toml.');
+  }
+  return content.replace(pattern, `$1${version}$2`);
+};
+
+const cargoLockVersion = (content) => {
+  const match = content.match(
+    /^name = "signal-cli-hub"\nversion = "([^"]+)"/m,
+  );
+  if (!match) fail('Could not read version from src-tauri/Cargo.lock.');
+  return match[1];
+};
+
+const updateCargoLockVersion = (content, version) => {
+  const pattern = /^name = "signal-cli-hub"\nversion = "[^"]+"/m;
+  if (!pattern.test(content)) {
+    fail('Could not find signal-cli-hub in src-tauri/Cargo.lock.');
+  }
+  return content.replace(
+    pattern,
+    `name = "signal-cli-hub"\nversion = "${version}"`,
+  );
 };
 
 const args = process.argv.slice(2);
@@ -61,15 +97,47 @@ if (succeeds('git', ['ls-remote', '--exit-code', '--tags', 'origin', `refs/tags/
   fail(`tag ${tag} already exists on origin.`);
 }
 
-const config = JSON.parse(readFileSync(configPath, 'utf8'));
+const configText = readFileSync(configPath, 'utf8');
+const config = JSON.parse(configText);
+const packageText = readFileSync(packagePath, 'utf8');
+const packageJson = JSON.parse(packageText);
+const cargoTomlText = readFileSync(cargoTomlPath, 'utf8');
+const cargoLockText = readFileSync(cargoLockPath, 'utf8');
+
+const versions = {
+  'src-tauri/tauri.conf.json': config.version,
+  'package.json': packageJson.version,
+  'src-tauri/Cargo.toml': cargoTomlVersion(cargoTomlText),
+  'src-tauri/Cargo.lock': cargoLockVersion(cargoLockText),
+};
+const uniqueVersions = new Set(Object.values(versions));
+if (uniqueVersions.size !== 1) {
+  fail(
+    `version files are out of sync: ${Object.entries(versions)
+      .map(([file, value]) => `${file}=${value}`)
+      .join(', ')}`,
+  );
+}
+
 if (config.version === version) {
   fail(`src-tauri/tauri.conf.json is already at version ${version}.`);
 }
 
 config.version = version;
+packageJson.version = version;
 writeFileSync(configPath, `${JSON.stringify(config, null, 2)}\n`);
+writeFileSync(packagePath, `${JSON.stringify(packageJson, null, 2)}\n`);
+writeFileSync(cargoTomlPath, updateCargoTomlVersion(cargoTomlText, version));
+writeFileSync(cargoLockPath, updateCargoLockVersion(cargoLockText, version));
 
-run('git', ['add', '--', 'src-tauri/tauri.conf.json']);
+run('git', [
+  'add',
+  '--',
+  'src-tauri/tauri.conf.json',
+  'package.json',
+  'src-tauri/Cargo.toml',
+  'src-tauri/Cargo.lock',
+]);
 run('git', ['commit', '-m', `chore(release): ${tag}`]);
 run('git', ['tag', '-a', tag, '-m', `Release ${tag}`]);
 run('git', ['push', '--atomic', 'origin', branch, `refs/tags/${tag}`]);
