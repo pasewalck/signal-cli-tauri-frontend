@@ -527,12 +527,7 @@ export function receiveMessages(
     let frame: unknown;
     try {
       frame = JSON.parse(text) as unknown;
-    } catch (error) {
-      console.error(
-        "Could not parse Signal WebSocket frame",
-        error,
-        text.slice(0, 300),
-      );
+    } catch {
       return;
     }
     callbacks.onFrame(accountNumber, frame);
@@ -553,15 +548,11 @@ export function receiveMessages(
       }
 
       const removeListener = ws.addListener((message) => {
-
-        console.log(message)
-
         const event = message as unknown;
         if (typeof event === "string") {
           if (disposed) return;
-          console.error("Signal WebSocket error:", event);
           closeSocket();
-          setStatus("error", event);
+          setStatus("error", "Signal WebSocket connection error.");
           scheduleReconnect();
           return;
         }

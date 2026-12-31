@@ -238,7 +238,7 @@ export function useSignalHub() {
       const fresh = await getChat(selectedChatId.value);
       if (fresh) selectedChat.value = fresh;
     } catch (e) {
-      console.error("Could not refresh selected chat", e);
+      console.error("Could not refresh selected chat");
     }
   }
 
@@ -329,7 +329,7 @@ export function useSignalHub() {
       }
       await refreshAccounts();
     } catch (e) {
-      console.error("Could not purge expired messages", e);
+      console.error("Could not purge expired messages");
     }
   }
 
@@ -347,7 +347,7 @@ export function useSignalHub() {
         void purgeExpired().then(() => scheduleExpiry());
       }, delay);
     } catch (e) {
-      console.error("Could not schedule message expiry", e);
+      console.error("Could not schedule message expiry");
     }
   }
 
@@ -381,11 +381,11 @@ export function useSignalHub() {
             message.signalTimestamp,
           );
         } catch (e) {
-          console.warn("Could not send read receipt", e);
+          console.warn("Could not send read receipt");
         }
       }
     } catch (e) {
-      console.error("Could not acknowledge incoming messages", e);
+      console.error("Could not acknowledge incoming messages");
     }
   }
 
@@ -573,7 +573,7 @@ export function useSignalHub() {
           found: true,
         };
       } catch (e) {
-        console.warn("Could not resolve Signal group", e);
+        console.warn("Could not resolve Signal group");
         return null;
       }
     };
@@ -585,13 +585,13 @@ export function useSignalHub() {
         onError: (error) => {
           frameHadError = true;
           pushError(`Could not process incoming message: ${errorMessage(error)}`);
-          console.error("Could not ingest Signal envelope", error, frame);
+          console.error("Could not ingest Signal envelope");
         },
       });
     } catch (e) {
       frameHadError = true;
       pushError(`Could not process incoming message: ${errorMessage(e)}`);
-      console.error("Could not ingest Signal frame", e, frame);
+      console.error("Could not ingest Signal frame");
     } finally {
       try {
         if (selectedAccountId.value === account.id) {
@@ -613,7 +613,7 @@ export function useSignalHub() {
           void scheduleExpiry();
         }
       } catch (e) {
-        console.error("Could not finalize incoming frame", e);
+        console.error("Could not finalize incoming frame");
       }
     }
   }
@@ -778,7 +778,7 @@ export function useSignalHub() {
             if (updatedChat) upsertChat(updatedChat);
           }
         } catch (updateError) {
-          console.error("Could not mark message as failed", updateError);
+          console.error("Could not mark message as failed");
         }
       }
       pushError(message);

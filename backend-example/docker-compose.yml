@@ -11,6 +11,7 @@ services:
       - signal-cli-data:/home/.local/share/signal-cli
     networks:
       - shared
+      - egress
   proxy:
     image: nginx:alpine
     container_name: signal-cli-proxy
@@ -28,4 +29,5 @@ services:
 networks:
   shared:
     internal: true
+  egress: {}
 

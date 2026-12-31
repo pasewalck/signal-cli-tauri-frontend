@@ -32,7 +32,7 @@ export async function syncAccountChats(
       }
     }
   } catch (e) {
-    console.warn("Could not load Signal groups", e);
+    console.warn("Could not load Signal groups");
   }
 
   const profiles: Profile[] = [];
@@ -61,7 +61,7 @@ export async function syncAccountChats(
       );
     }
   } catch (e) {
-    console.warn("Could not load Signal contacts", e);
+    console.warn("Could not load Signal contacts");
   }
 
   return profiles;

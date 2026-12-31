@@ -58,7 +58,7 @@ watch(
         latestMessages.value = latest;
       }
     } catch (e) {
-      console.error("Could not load latest messages", e);
+      console.error("Could not load latest messages");
     }
   },
   { immediate: true }

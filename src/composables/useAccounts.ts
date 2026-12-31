@@ -24,7 +24,7 @@ export function useAccounts() {
     try {
       accounts.value = await listAccounts();
     } catch (e) {
-      console.error("Could not refresh accounts", e);
+      console.error("Could not refresh accounts");
     }
   }
 

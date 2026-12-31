@@ -978,7 +978,7 @@ export async function ingestSignalFrame(
       if (options.onError) {
         options.onError(error, envelope);
       } else {
-        console.error("Could not ingest Signal envelope", error, envelope);
+        console.error("Could not ingest Signal envelope");
       }
     }
   }
