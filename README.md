@@ -50,7 +50,7 @@ This app uses [Tauri Store Plugin](https://v2.tauri.app/plugin/store/) for setti
 
 ### Install
 
-This app is still in development. Clone this repository, install dependencies, and run it. Instructions will follow.
+Download the latest build for your platform from the [Releases](https://github.com/pasewalck/signal-cli-tauri-frontend/releases) page and run it. Then configure a backend (see [Local backend](#local-backend)) or point the app at an existing Signal CLI REST API instance on first launch.
 
 #### Local backend
 
