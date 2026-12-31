@@ -151,5 +151,3 @@ if [[ "$ENDPOINT_HOST" == "0.0.0.0" ]]; then
     ENDPOINT_HOST="127.0.0.1"
 fi
 echo "Endpoint: http://$ENDPOINT_HOST:$PORT"
-T_HOST="127.0.0.1"
-fi
