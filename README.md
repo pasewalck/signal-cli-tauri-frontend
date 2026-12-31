@@ -34,7 +34,7 @@ Some features that are **not** supported:
 7. Changing or removing the Signal registration PIN
 8. Polls and other Signal features
 
-This app uses [Tauri Store Plugin](https://v2.tauri.app/plugin/store/) for settings and [Tauri SQL Plugin](https://v2.tauri.app/plugin/sql/) for account data and state. These plugins don't implement any encryption.
+This app uses [Tauri Store Plugin](https://v2.tauri.app/plugin/store/) for settings and [Tauri SQL Plugin](https://v2.tauri.app/plugin/sql/) for account data and state. These plugins don't implement any encryption, so local settings (including the API token), message history, and contact data are stored unencrypted at rest. On Unix-like systems, the app restricts its data directories and files to the current user (`0700`/`0600`), enables SQLite secure deletion, truncates the WAL after purges, and runs a single `VACUUM` at startup. Full-database encryption is not implemented.
 
 ## Usage
 

@@ -1,6 +1,42 @@
 use tauri_plugin_sql::{Migration, MigrationKind};
 use tauri::Manager;
 
+#[cfg(unix)]
+fn restrict_path(path: &std::path::Path, mode: u32) {
+    use std::os::unix::fs::PermissionsExt;
+    let Ok(meta) = std::fs::symlink_metadata(path) else {
+        return;
+    };
+    if meta.file_type().is_symlink() {
+        return;
+    }
+    let _ = std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode));
+}
+
+#[cfg(unix)]
+fn harden_local_data<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
+    if let Ok(dir) = app.path().app_data_dir() {
+        let _ = std::fs::create_dir_all(&dir);
+        restrict_path(&dir, 0o700);
+        restrict_path(&dir.join("settings.json"), 0o600);
+    }
+    if let Ok(dir) = app.path().app_config_dir() {
+        let _ = std::fs::create_dir_all(&dir);
+        restrict_path(&dir, 0o700);
+        for name in [
+            "signal-cli-hub.db",
+            "signal-cli-hub.db-wal",
+            "signal-cli-hub.db-shm",
+            "signal-cli-hub.db-journal",
+        ] {
+            restrict_path(&dir.join(name), 0o600);
+        }
+    }
+}
+
+#[cfg(not(unix))]
+fn harden_local_data<R: tauri::Runtime>(_app: &tauri::AppHandle<R>) {}
+
 const SCHEMA: &str = r#"
 CREATE TABLE IF NOT EXISTS accounts (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -71,6 +107,11 @@ CREATE INDEX IF NOT EXISTS idx_profiles_uuid
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    #[cfg(unix)]
+    unsafe {
+        libc::umask(0o077);
+    }
+
     let migrations = vec![Migration {
         version: 1,
         description: "init",
@@ -79,6 +120,10 @@ pub fn run() {
     }];
 
     tauri::Builder::default()
+        .setup(|app| {
+            harden_local_data(app.handle());
+            Ok(())
+        })
         .plugin(tauri_plugin_http::init())
         .plugin(tauri_plugin_websocket::init())
         .plugin(tauri_plugin_dialog::init())
