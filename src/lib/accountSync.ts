@@ -9,13 +9,19 @@ import {
 } from "./signalApi";
 import type { SignalConfig } from "./store";
 import type { Account, Profile } from "./types";
-import { normalizeGroupIdentifier } from "./utils";
+import { errorMessage, normalizeGroupIdentifier } from "./utils";
+
+export interface SyncAccountChatsResult {
+  profiles: Profile[];
+  errors: string[];
+}
 
 export async function syncAccountChats(
   config: SignalConfig,
   account: Account,
-): Promise<Profile[]> {
+): Promise<SyncAccountChatsResult> {
   const client = new SignalApiClient(config);
+  const errors: string[] = [];
 
   try {
     const groups = await client.getSignalGroups(account.number);
@@ -32,7 +38,7 @@ export async function syncAccountChats(
       }
     }
   } catch (e) {
-    console.warn("Could not load Signal groups");
+    errors.push(`Could not load Signal groups: ${errorMessage(e)}`);
   }
 
   const profiles: Profile[] = [];
@@ -61,8 +67,8 @@ export async function syncAccountChats(
       );
     }
   } catch (e) {
-    console.warn("Could not load Signal contacts");
+    errors.push(`Could not load Signal contacts: ${errorMessage(e)}`);
   }
 
-  return profiles;
+  return { profiles, errors };
 }

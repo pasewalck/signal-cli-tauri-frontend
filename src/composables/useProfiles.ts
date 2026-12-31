@@ -1,9 +1,5 @@
 import { ref, type Ref } from "vue";
-import {
-  updateAccountProfile,
-  updateAccountUsername,
-  updateProfileAvatar,
-} from "../lib/db";
+import { updateProfileAvatar } from "../lib/db";
 import { SignalApiClient } from "../lib/signalApi";
 import type { SignalConfig } from "../lib/store";
 import type { Account, Profile } from "../lib/types";
@@ -11,7 +7,6 @@ import { profileKey } from "../lib/utils";
 
 export function useProfiles(options: {
   config: Ref<SignalConfig | null>;
-  onAccountUpdated: (account: Account) => void;
 }) {
   const profiles = ref<Record<string, Profile>>({});
   const avatarAttempts = new Set<string>();
@@ -68,44 +63,11 @@ export function useProfiles(options: {
     }
   }
 
-  async function syncProfileName(account: Account): Promise<void> {
-    const currentConfig = options.config.value;
-    if (!currentConfig) return;
-    try {
-      const profile = await new SignalApiClient(currentConfig).fetchProfile(
-        account.number,
-      );
-      let updated = account;
-      const nameChanged =
-        profile.name !== null && profile.name !== (account.name ?? "");
-      const aboutChanged = profile.about !== account.about;
-      if (nameChanged || aboutChanged) {
-        updated = await updateAccountProfile(
-          account.id,
-          profile.name ?? account.name ?? account.number,
-          profile.about,
-        );
-      }
-      if (profile.username !== account.username) {
-        updated = await updateAccountUsername(account.id, profile.username);
-      }
-      if (updated !== account) options.onAccountUpdated(updated);
-    } catch {
-      // Fetching the profile is best-effort; the contacts endpoint may be restricted.
-    }
-  }
-
-  function syncProfileNames(accounts: Account[]): void {
-    for (const account of accounts) void syncProfileName(account);
-  }
-
   return {
     profiles,
     upsertProfileLocal,
     mergeProfiles,
     removeAccountProfiles,
     ensureProfileAvatar,
-    syncProfileName,
-    syncProfileNames,
   };
 }

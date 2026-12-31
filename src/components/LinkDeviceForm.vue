@@ -30,6 +30,7 @@ const { busy, error, run } = useModalForm({});
 
 let pollTimer: number | undefined;
 let baseline = new Set<string>();
+let checkInFlight = false;
 
 function clearTimer(): void {
   if (pollTimer !== undefined) {
@@ -78,10 +79,12 @@ async function start(): Promise<void> {
 
 async function checkLinked(): Promise<void> {
   const config = props.config;
-  if (!config || !waiting.value) return;
+  if (!config || !waiting.value || checkInFlight) return;
+  checkInFlight = true;
   try {
     const client = new SignalApiClient(config);
     const accounts = await client.listAccounts();
+    if (!waiting.value) return;
     const fresh = accounts.find((account) => {
       const identifier = signalAccountIdentifier(account);
       return Boolean(identifier) && !baseline.has(identifier);
@@ -102,6 +105,8 @@ async function checkLinked(): Promise<void> {
     emit("linked", account);
   } catch (e) {
     error.value = errorMessage(e);
+  } finally {
+    checkInFlight = false;
   }
 }
 </script>

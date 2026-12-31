@@ -20,6 +20,51 @@ function close() {
   if (props.canClose) emit("close");
 }
 
+function focusableElements(): HTMLElement[] {
+  const root = dialog.value;
+  if (!root) return [];
+  return Array.from(
+    root.querySelectorAll<HTMLElement>(
+      'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])',
+    ),
+  ).filter(
+    (element) =>
+      element.getAttribute("aria-hidden") !== "true" &&
+      (element.offsetWidth > 0 ||
+        element.offsetHeight > 0 ||
+        element.getClientRects().length > 0),
+  );
+}
+
+function onKeydown(event: KeyboardEvent): void {
+  if (event.key === "Escape") {
+    event.stopPropagation();
+    close();
+    return;
+  }
+  if (event.key !== "Tab") return;
+  const root = dialog.value;
+  if (!root) return;
+  const items = focusableElements();
+  if (items.length === 0) {
+    event.preventDefault();
+    root.focus();
+    return;
+  }
+  const first = items[0];
+  const last = items[items.length - 1];
+  const active = document.activeElement;
+  if (event.shiftKey) {
+    if (active === first || active === root || !root.contains(active)) {
+      event.preventDefault();
+      last.focus();
+    }
+  } else if (active === last || active === root || !root.contains(active)) {
+    event.preventDefault();
+    first.focus();
+  }
+}
+
 watch(
   () => props.open,
   async (open) => {
@@ -43,7 +88,7 @@ watch(
     v-if="open"
     class="fixed inset-0 z-10 grid place-items-center bg-black/45 p-4"
     @click.self="close"
-    @keydown.escape.stop="close"
+    @keydown="onKeydown"
   >
     <div
       ref="dialog"

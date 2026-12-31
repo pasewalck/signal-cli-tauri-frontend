@@ -245,12 +245,6 @@ export interface SignalContact {
   } | null;
 }
 
-export interface SignalProfile {
-  name: string | null;
-  about: string | null;
-  username: string | null;
-}
-
 export interface SignalUsernameResponse {
   username: string;
   usernameLink: string;
@@ -537,21 +531,6 @@ export class SignalApiClient {
       this.endpoint(API_ENDPOINTS.CONTACTS, accountNumber),
     );
     return Array.isArray(contacts) ? contacts : [];
-  }
-
-  async fetchProfile(accountNumber: string): Promise<SignalProfile> {
-    const contact = await this.getJson<SignalContact>(
-      this.endpoint(API_ENDPOINTS.CONTACTS, accountNumber, accountNumber),
-    );
-    const profile = contact.profile;
-    const name = contactDisplayName(contact) ?? "";
-    const about = (profile?.about ?? "").trim();
-    const username = (contact.username ?? "").trim();
-    return {
-      name: name || null,
-      about: about || null,
-      username: username || null,
-    };
   }
 
   async listDevices(accountNumber: string): Promise<SignalDevice[]> {

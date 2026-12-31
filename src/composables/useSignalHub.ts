@@ -110,9 +110,7 @@ export function useSignalHub() {
     mergeProfiles,
     removeAccountProfiles,
     ensureProfileAvatar,
-    syncProfileName,
-    syncProfileNames,
-  } = useProfiles({ config, onAccountUpdated: upsertAccount });
+  } = useProfiles({ config });
   const {
     messages,
     hasOlderMessages,
@@ -237,8 +235,6 @@ export function useSignalHub() {
       const status = await new SignalApiClient(currentConfig).checkStatus();
       apiStatus.value = status;
       if (status !== "online") {
-        stopAllListeners();
-        closeAccountPopups();
         pushError(apiStatusError(status));
       } else if (previous !== "online") {
         try {
@@ -480,7 +476,11 @@ export function useSignalHub() {
   async function initializeAccountChats(account: Account): Promise<void> {
     const currentConfig = config.value;
     if (!currentConfig) return;
-    const profileList = await syncAccountChats(currentConfig, account);
+    const { profiles: profileList, errors } = await syncAccountChats(
+      currentConfig,
+      account,
+    );
+    for (const error of errors) pushError(error);
     for (const profile of profileList) {
       void ensureProfileAvatar(account, profile);
     }
@@ -495,9 +495,7 @@ export function useSignalHub() {
     stopAllListeners();
     apiStatus.value = "offline";
     const status = await updateApiHealth();
-    if (status === "online") {
-      syncProfileNames(accounts.value);
-    } else {
+    if (status !== "online") {
       pushError(apiStatusError(status));
     }
   }
@@ -510,8 +508,9 @@ export function useSignalHub() {
       try {
         await ensureApiOnline();
         startListener(account.number);
-        void syncProfileName(account);
-        void initializeAccountChats(account);
+        void initializeAccountChats(account).catch((e) => {
+          pushError(errorMessage(e));
+        });
       } catch (e) {
         pushError(errorMessage(e));
       }
@@ -898,9 +897,7 @@ export function useSignalHub() {
         popups.open("settings", { queue: true });
       } else {
         const status = await updateApiHealth();
-        if (status === "online") {
-          syncProfileNames(accounts.value);
-        } else {
+        if (status !== "online") {
           pushError(apiStatusError(status));
         }
       }
