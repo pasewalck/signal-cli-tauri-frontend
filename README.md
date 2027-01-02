@@ -67,7 +67,7 @@ If you run your own custom backend instead:
 - Set `JSON_RPC_RECEIVE_MODE=manual` to avoid dropping messages received while disconnected. [More on that...](https://github.com/bbernhard/signal-cli-rest-api/issues/834)
 - Make sure it is reachable from your machine, and have its API URL and token ready for first launch.
 
-#### Things to note
+##### Things to note
 
 - **Authorization warning:** When running without an authorization gateway, anybody/anything on your (local) network can access your Signal accounts.
 - I strongly encourage using [Secure API Gateway Proxy for Signal CLI REST API](https://github.com/CodeShellDev/secured-signal-api/tree/main) or a similar authorization proxy. **Important note**: The default configuration blocks certain endpoints. Make sure to allow the endpoints listed under the [Endpoint Configuration](https://codeshelldev.github.io/secured-signal-api/docs/configuration/endpoints).
